@@ -1,21 +1,17 @@
-export interface DecomposeEstimate {
-  agent: string;
-  human: string;
-  waits: string;
-  total: string;
-}
+import type { Scenario } from '../game/types';
 
-export interface DecomposeResult {
-  source: 'llm' | 'fallback';
-  model?: string;
-  questions: string[];
-  risks: string[];
-  architecture: string;
-  estimate: DecomposeEstimate;
-}
+export type {
+  AfterChange,
+  ArchEdge,
+  ArchNode,
+  Estimate,
+  Risk,
+  Scenario,
+  ScenarioBody,
+} from '../game/types';
 
 export interface DecomposeCall {
-  ok: boolean;
-  data: DecomposeResult;
-  message?: string;
+  data: Scenario;
+  offline: boolean;
+  limited: boolean;
 }

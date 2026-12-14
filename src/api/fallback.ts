@@ -1,169 +1,68 @@
-import type { DecomposeResult } from './types';
+import raw from '../../api/_lib/scenarios.json';
+import { clipText, maskPersonal } from '../game/mask';
+import type { Preset, RawFile, RawPreset, Scenario, ScenarioBody } from '../game/types';
 
-type Kind = 'call' | 'bot' | 'onec' | 'crm' | 'parser' | 'site' | 'generic';
+const data = raw as RawFile;
+const PLACEHOLDER = /(\{\{request_short\}\})/g;
 
-function detect(task: string): Kind {
-  const text = task.toLowerCase();
-  if (/звон|голос|обзвон|робот/.test(text)) return 'call';
-  if (/бот|telegram|телеграм/.test(text)) return 'bot';
-  if (/1с|1c/.test(text)) return 'onec';
-  if (/crm|амо|amo|битрикс/.test(text)) return 'crm';
-  if (/парсер|парс/.test(text)) return 'parser';
-  if (/сайт|лендинг/.test(text)) return 'site';
-  return 'generic';
+function clone<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
 }
 
-const TEMPLATES: Record<Kind, Omit<DecomposeResult, 'source'>> = {
-  bot: {
-    questions: [
-      'Какие сценарии бот закрывает сам, а где обязан позвать человека?',
-      'Какая оплата и что делать, если платёж завис или его вернули?',
-      'В какую CRM падает диалог и какие поля обязательны?',
-      'Кто выдаёт токен бота и ключ платёжки, и где они будут жить?',
-    ],
-    risks: [
-      'Секрет в коде или в чате — это доступ к боту и к деньгам.',
-      '«Всё само» без границ расползается в возвраты, промокоды и исключения.',
-      'Вебхук оплаты без идемпотентности списывает дважды.',
-    ],
-    architecture:
-      'Один сервис на aiogram 3: диалог, вебхук оплаты и запись в CRM. Отдельный кластер здесь не нужен. Секреты — только в env на сервере.',
-    estimate: {
-      agent: '6–10 часов на хендлеры и каркас',
-      human: '1 день на оплату, CRM и ревью',
-      waits: '2–4 дня, если доступы и правила оплаты придут не сразу',
-      total: '1–2 недели',
-    },
-  },
-  onec: {
-    questions: [
-      'Какие документы едут из 1С в CRM, а какие статусы — обратно?',
-      'Что считается источником правды, если записи разошлись?',
-      'Кто подтвердит сопоставление справочников?',
-      'Как повторяем обмен, если 1С или CRM не ответили?',
-    ],
-    risks: [
-      'Пароль 1С в скрипте утекает вместе с репозиторием.',
-      'Выгрузка «всего» тащит черновики и тестовых контрагентов.',
-      'Без идемпотентности один заказ создаётся в CRM несколько раз.',
-    ],
-    architecture:
-      'Один скрипт или сценарий n8n: выгрузка из 1С, вебхук в CRM, повтор при ошибке. Шина и Kubernetes для двух систем — лишние.',
-    estimate: {
-      agent: '1 день на преобразование',
-      human: '2 дня на сопоставление справочников и ошибки',
-      waits: 'несколько дней, пока заказчик пришлёт справочники и примеры',
-      total: 'около 2 недель, не «вчера»',
-    },
-  },
-  crm: {
-    questions: [
-      'Какая CRM и какие сущности трогаем: сделки, контакты, задачи?',
-      'Откуда приходят данные и кто имеет право их менять?',
-      'Что делаем с дублями и неполными карточками?',
-      'Какие поля нельзя затирать при повторной записи?',
-    ],
-    risks: [
-      'Прямая запись без проверки затирает ручные правки менеджера.',
-      'Ключ API в коде становится ключом от всех сделок.',
-      'Без журнала ошибок сбой обмена замечают по жалобе, не по логу.',
-    ],
-    architecture:
-      'Один сервис или сценарий n8n с вебхуком и повторной отправкой. Отдельный микросервис на каждое поле CRM не нужен.',
-    estimate: {
-      agent: 'полдня–день на черновик интеграции',
-      human: 'день на поля, дубли и ревью',
-      waits: 'доступы и примеры живых сделок',
-      total: 'около 1 недели',
-    },
-  },
-  call: {
-    questions: [
-      'Кого можно звонить, а кто в базе случайно?',
-      'Какой скрипт и что робот не имеет права обещать?',
-      'Где хранится запись и что из неё уходит во внешнюю модель?',
-      'Как человек перехватывает трубку и как робот останавливается?',
-    ],
-    risks: [
-      'Сырой разговор во внешней LLM — это утечка персональных данных.',
-      'Обзвон «всей базы» задевает сотрудников, отказников и сам номер заказчика.',
-      'Нет стоп-фразы — робот продолжает говорить, когда его просят остановиться.',
-    ],
-    architecture:
-      'Один контур: телефония (Asterisk), распознавание и синтез (SpeechKit), LLM только после маскирования ПДн. Записи остаются в контуре РФ.',
-    estimate: {
-      agent: '1 день на сценарий диалога',
-      human: '2–3 дня на телефонию, речь, маскирование и прослушку краёв',
-      waits: 'скрипт, стоп-фразы и чистая база — как пришлют',
-      total: 'около 2 недель',
-    },
-  },
-  parser: {
-    questions: [
-      'Какие поля нужны на выходе и куда они ложатся?',
-      'Источник стабильный или вёрстка и доступ меняются?',
-      'Как часто запускаем и что делать, если страница не открылась?',
-      'Есть ли персональные данные, которые нельзя тащить наружу?',
-    ],
-    risks: [
-      'Хрупкий селектор ломается от чужой правки вёрстки.',
-      'Парсер без лимита забирает лишнее, включая персональные данные.',
-      'Нет повторной попытки — один таймаут оставляет дыру в данных.',
-    ],
-    architecture:
-      'Один скрипт с явными полями, повтором и журналом ошибок. Отдельная платформа сбора под один источник — лишняя.',
-    estimate: {
-      agent: 'полдня на первый проход',
-      human: 'день на краевые страницы и устойчивость',
-      waits: 'если доступ закрыт или вёрстка неизвестна — дольше кода',
-      total: '3–7 дней',
-    },
-  },
-  site: {
-    questions: [
-      'Что человек должен сделать на сайте: оставить заявку, оплатить, прочитать?',
-      'Откуда тексты и кто их утверждает?',
-      'Куда падает заявка и кто её видит?',
-      'Что считаем готовым: страница, форма, аналитика?',
-    ],
-    risks: [
-      'Тексты «потом» держат запуск дольше вёрстки.',
-      'Форма без проверки и без адресата собирает заявки в пустоту.',
-      'Лишняя админка под одну страницу растягивает срок.',
-    ],
-    architecture:
-      'Одна статическая страница или короткий сервис: форма и отправка туда, где заявку уже ждут. Конструктор платформы под лендинг не нужен.',
-    estimate: {
-      agent: 'полдня на каркас',
-      human: 'день на форму, правки и проверку',
-      waits: 'тексты и замечания заказчика',
-      total: 'около недели',
-    },
-  },
-  generic: {
-    questions: [
-      'Что именно должно измениться в работе людей после запуска?',
-      'Какие системы уже есть и кто хозяин данных?',
-      'Где проходит граница: что делает программа, а что остаётся человеку?',
-      'Какой срок честный, если заложить ваши ответы, а не только написание кода?',
-    ],
-    risks: [
-      'Задача без границ расползается после первого показа.',
-      'Секреты и персональные данные легко уезжают в код или во внешнюю модель.',
-      'Релиз без бэкапа и без ревью превращает черновик в прод.',
-    ],
-    architecture:
-      'Сначала вопросы и самый маленький контур, который закрывает задачу: один сервис, скрипт или n8n. Микросервисы на Kubernetes — только если без них правда нельзя.',
-    estimate: {
-      agent: 'несколько часов на черновик',
-      human: 'день на ревью и края',
-      waits: 'ваши ответы обычно длиннее кода',
-      total: 'ориентир 1–2 недели, точный срок — после вопросов',
-    },
-  },
-};
+function subst(text: string, short: string): string {
+  return text
+    .split(PLACEHOLDER)
+    .map((part) => (part === '{{request_short}}' ? short : part))
+    .join('');
+}
 
-export function fallbackDecompose(task: string): DecomposeResult {
-  const kind = detect(task);
-  return { source: 'fallback', ...TEMPLATES[kind] };
+function fill(value: unknown, short: string): unknown {
+  if (typeof value === 'string') return subst(value, short);
+  if (Array.isArray(value)) return value.map((item) => fill(item, short));
+  if (value && typeof value === 'object') {
+    const next: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(value)) next[key] = fill(item, short);
+    return next;
+  }
+  return value;
+}
+
+function bodyOf(preset: RawPreset): ScenarioBody {
+  return {
+    summary: preset.summary,
+    nodes: preset.nodes,
+    edges: preset.edges,
+    risks: preset.risks,
+    questions: preset.questions,
+    estimate: preset.estimate,
+    change_request: preset.change_request,
+    after_change: preset.after_change,
+  };
+}
+
+function withSource(body: ScenarioBody): Scenario {
+  return { source: 'fallback', model: null, ...clone(body) };
+}
+
+export function listPresets(): Preset[] {
+  return data.presets.map((preset) => ({
+    id: preset.id,
+    client: preset.client,
+    emoji: preset.emoji,
+    urgency: preset.urgency,
+    request: preset.request,
+  }));
+}
+
+export function presetById(id: string | null | undefined): RawPreset | null {
+  if (!id) return null;
+  return data.presets.find((preset) => preset.id === id) ?? null;
+}
+
+export function scriptedScenario(request: string, presetId?: string | null): Scenario {
+  const preset = presetById(presetId);
+  if (preset) return withSource(bodyOf(preset));
+  const text = request.replace(/\s+/g, ' ').trim() || 'задача клиента';
+  const short = clipText(maskPersonal(text), 80);
+  return withSource(fill(clone(data.generic), short) as ScenarioBody);
 }

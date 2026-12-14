@@ -11,7 +11,7 @@ _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from api._lib.decompose_core import BODY_LIMIT, fallback_decompose, log_failure, process
+from api._lib.decompose_core import BODY_LIMIT, log_failure, process, safe_fallback
 
 
 class handler(BaseHTTPRequestHandler):
@@ -45,7 +45,11 @@ class handler(BaseHTTPRequestHandler):
             status, payload = process(self.command, self._read_body(), self.headers, remote_ip=remote)
         except Exception as exc:
             log_failure(exc)
-            status, payload = 200, fallback_decompose("")
+            try:
+                status, payload = 200, safe_fallback("")
+            except Exception as inner:
+                log_failure(inner)
+                status, payload = 200, {"source": "fallback", "error": "Сценарий недоступен"}
         self._write(status, payload)
 
     def _read_body(self) -> bytes:

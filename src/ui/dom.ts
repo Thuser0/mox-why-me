@@ -15,6 +15,17 @@ export function el<T extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
+export function button(
+  text: string,
+  options?: { className?: string; attrs?: Record<string, string> },
+): HTMLButtonElement {
+  return el('button', {
+    className: options?.className,
+    text,
+    attrs: { type: 'button', ...options?.attrs },
+  });
+}
+
 export function focusHeading(scope: ParentNode): void {
   const heading = scope.querySelector('h1');
   if (heading instanceof HTMLElement) {

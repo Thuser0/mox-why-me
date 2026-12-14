@@ -1,4 +1,10 @@
 {
   "framework": "vite",
-  "outputDirectory": "dist"
+  "outputDirectory": "dist",
+  "functions": {
+    "api/decompose.py": {
+      "maxDuration": 60,
+      "includeFiles": "api/_lib/scenarios.json"
+    }
+  }
 }

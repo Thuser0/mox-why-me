@@ -1,165 +1,223 @@
 import './styles.css';
-import { createGame, isFinished, choose, type GameState } from './scenario/engine';
-import { abortDecompose, renderDecompose } from './ui/decompose';
-import { el } from './ui/dom';
-import { renderEnding } from './ui/ending';
-import { renderGame } from './ui/game';
-import { renderIntro } from './ui/intro';
-import { renderMeters } from './ui/meters';
-import { createNav } from './ui/nav';
-import { renderScenarios } from './ui/scenarios';
-import { renderStack } from './ui/stack';
+import { listPresets } from './api/fallback';
+import type { DecomposeCall } from './api/types';
+import type { ClientCard, Phase, Scenario } from './game/types';
+import { mountArchitecture } from './ui/architecture';
+import { mountAttack } from './ui/attack';
+import { mountBoss } from './ui/boss';
 import { renderContacts } from './ui/contacts';
+import { el, focusHeading } from './ui/dom';
+import { mountFinale } from './ui/finale';
+import { renderHud } from './ui/hud';
+import { mountIntro } from './ui/intro';
+import { createNav } from './ui/nav';
+import { renderStack } from './ui/stack';
 import { renderWorkflow } from './ui/workflow';
 
-type Route = 'intro' | 'scenarios' | 'game' | 'ending' | 'decompose' | 'workflow' | 'stack' | 'contacts';
+type Page = 'game' | 'workflow' | 'stack' | 'contacts';
 
-const TITLES: Record<Route, string> = {
-  intro: 'Почему со мной стоит работать — Михаил Маляренко',
-  scenarios: 'Выбор запроса — Почему со мной стоит работать',
-  game: 'Симулятор — Почему со мной стоит работать',
-  ending: 'Сдача — Почему со мной стоит работать',
-  decompose: 'Разложи задачу — Почему со мной стоит работать',
-  workflow: 'AI Workflow — Почему со мной стоит работать',
-  stack: 'Стек — Почему со мной стоит работать',
-  contacts: 'Контакты — Почему со мной стоит работать',
+interface Session {
+  phase: Phase;
+  request: string;
+  presetId: string | null;
+  clientName: string;
+  emoji: string;
+  urgency: string;
+  scenario: Scenario | null;
+  offline: boolean;
+  limited: boolean;
+  squashed: number[];
+  reasons: [boolean, boolean, boolean];
+  featuredId: string | null;
+}
+
+const TITLES: Record<Phase | Exclude<Page, 'game'>, string> = {
+  intro: 'Нужно было вчера — Михаил Маляренко',
+  attack: 'Клиенты атакуют — Нужно было вчера',
+  build: 'Контур — Нужно было вчера',
+  boss: 'Смена требования — Нужно было вчера',
+  finale: 'Как это собрано — Нужно было вчера',
+  workflow: 'AI Workflow — Нужно было вчера',
+  stack: 'Стек — Нужно было вчера',
+  contacts: 'Контакты — Нужно было вчера',
 };
 
 const appNode = document.querySelector('#app');
 if (!(appNode instanceof HTMLElement)) throw new Error('Missing #app');
 const app = appNode;
 
-let game: GameState | null = null;
+const session: Session = {
+  phase: 'intro',
+  request: '',
+  presetId: null,
+  clientName: '',
+  emoji: '',
+  urgency: '',
+  scenario: null,
+  offline: false,
+  limited: false,
+  squashed: [],
+  reasons: [false, false, false],
+  featuredId: null,
+};
 
-function parseRoute(): Route {
+let teardown: (() => void) | null = null;
+let hudHost: HTMLElement | null = null;
+
+function paintHud(): void {
+  if (hudHost) renderHud(hudHost, session.reasons);
+}
+
+function parsePage(): Page {
   const raw = location.hash.replace(/^#/, '').replace(/^\//, '').split('/')[0] ?? '';
-  switch (raw) {
-    case '':
-    case 'intro':
-      return 'intro';
-    case 'scenarios':
-      return 'scenarios';
-    case 'game':
-      return 'game';
-    case 'ending':
-      return 'ending';
-    case 'decompose':
-      return 'decompose';
-    case 'workflow':
-      return 'workflow';
-    case 'stack':
-      return 'stack';
-    case 'contacts':
-      return 'contacts';
-    default:
-      return 'intro';
-  }
-}
-
-function navigate(path: string): void {
-  const hash = path.startsWith('#') ? path : `#${path}`;
-  if (location.hash === hash) render();
-  else location.hash = hash;
-}
-
-function redirect(route: Route): boolean {
-  if ((route === 'game' || route === 'ending') && !game) {
-    location.hash = '#/scenarios';
-    return true;
-  }
-  if (route === 'game' && game && isFinished(game)) {
-    location.hash = '#/ending';
-    return true;
-  }
-  if (route === 'ending' && game && !isFinished(game)) {
-    location.hash = '#/game';
-    return true;
-  }
-  return false;
+  if (raw === 'workflow') return 'workflow';
+  if (raw === 'stack') return 'stack';
+  if (raw === 'contacts') return 'contacts';
+  return 'game';
 }
 
 function render(): void {
-  const route = parseRoute();
-  if (redirect(route)) return;
-  abortDecompose();
-  document.title = TITLES[route];
+  teardown?.();
+  teardown = null;
+  const page = parsePage();
+  document.title = page === 'game' ? TITLES[session.phase] : TITLES[page];
   app.replaceChildren();
 
-  const shell = el('div', { className: 'shell' });
+  const shell = el('div', { className: page === 'game' ? 'shell' : 'shell shell-text' });
   const header = el('header', { className: 'top' });
-  if ((route === 'game' || route === 'ending') && game) {
-    const meters = el('div', { className: 'meters-wrap' });
-    renderMeters(meters, game.meters);
-    header.append(meters);
-  }
   const brand = el('p', { className: 'brand' });
-  const home = el('a', { className: 'brand-mark', text: 'Маляренко', attrs: { href: '#/' } });
-  brand.append(home, el('span', { className: 'brand-sub', text: 'симулятор техлида' }));
-  header.append(brand);
-
-  const links = [
-    { href: '#/', label: 'Симулятор', routes: ['intro', 'scenarios', 'game', 'ending'] as Route[] },
-    { href: '#/decompose', label: 'Разложи задачу', routes: ['decompose'] as Route[] },
-    { href: '#/workflow', label: 'AI Workflow', routes: ['workflow'] as Route[] },
-    { href: '#/stack', label: 'Стек', routes: ['stack'] as Route[] },
-    { href: '#/contacts', label: 'Контакты', routes: ['contacts'] as Route[] },
-  ];
-  header.append(
-    createNav(
-      links.map((item) => ({
-        href: item.href,
-        label: item.label,
-        current: item.routes.includes(route),
-      })),
-    ),
+  brand.append(
+    el('a', { className: 'brand-mark', text: 'Маляренко', attrs: { href: '#/' } }),
+    el('span', { className: 'brand-sub', text: 'нужно было вчера' }),
   );
+  const links = [
+    { href: '#/', label: 'Игра', current: page === 'game' },
+    { href: '#/workflow', label: 'AI Workflow', current: page === 'workflow' },
+    { href: '#/stack', label: 'Стек', current: page === 'stack' },
+    { href: '#/contacts', label: 'Контакты', current: page === 'contacts' },
+  ];
+  hudHost = el('div', { className: 'hud' });
+  renderHud(hudHost, session.reasons);
+  header.append(brand, createNav(links), hudHost);
 
   const main = el('main', { attrs: { id: 'main' } });
   shell.append(header, main);
   app.append(shell);
 
-  if (route === 'intro') {
-    renderIntro(main, {
-      start: () => navigate('/scenarios'),
-      decompose: () => navigate('/decompose'),
-      ...(game && !isFinished(game) ? { continueGame: () => navigate('/game') } : {}),
-      ...(game && isFinished(game) ? { seeEnding: () => navigate('/ending') } : {}),
-    });
-  } else if (route === 'scenarios') {
-    renderScenarios(main, (scenarioId) => {
-      game = createGame(scenarioId);
-      navigate('/game');
-    });
-  } else if (route === 'game' && game) {
-    renderGame(main, game, (choiceId) => {
-      if (!game) return;
-      game = choose(game, choiceId);
-      if (isFinished(game)) navigate('/ending');
-      else render();
-    });
-  } else if (route === 'ending' && game) {
-    renderEnding(main, game, {
-      replay: () => {
-        if (!game) return;
-        game = createGame(game.scenarioId);
-        navigate('/game');
-      },
-      pickAnother: () => {
-        game = null;
-        navigate('/scenarios');
-      },
-    });
-  } else if (route === 'decompose') {
-    renderDecompose(main);
-  } else if (route === 'workflow') {
-    renderWorkflow(main);
-  } else if (route === 'stack') {
-    renderStack(main);
-  } else if (route === 'contacts') {
-    renderContacts(main);
-  }
+  if (page === 'workflow') renderWorkflow(main);
+  else if (page === 'stack') renderStack(main);
+  else if (page === 'contacts') renderContacts(main);
+  else teardown = mountPhase(main);
 
+  focusHeading(main);
   window.scrollTo(0, 0);
+}
+
+function mountPhase(main: HTMLElement): () => void {
+  if (session.phase === 'intro') return mountIntro(main, () => setPhase('attack'));
+  if (session.phase === 'attack') {
+    return mountAttack(main, session.featuredId, (request, presetId, client) => begin(request, presetId, client));
+  }
+  if (session.phase === 'build') {
+    return mountArchitecture(
+      main,
+      {
+        request: session.request,
+        presetId: session.presetId,
+        clientName: session.clientName,
+        emoji: session.emoji,
+        urgency: session.urgency,
+        scenario: session.scenario,
+        offline: session.offline,
+        limited: session.limited,
+        squashed: session.squashed,
+        reasonOpen: session.reasons[0],
+      },
+      {
+        onLoaded: (call: DecomposeCall) => {
+          session.scenario = call.data;
+          session.offline = call.offline;
+          session.limited = call.limited;
+        },
+        onSquash: (index) => {
+          if (!session.squashed.includes(index)) session.squashed.push(index);
+        },
+        onReason: () => {
+          session.reasons[0] = true;
+          paintHud();
+        },
+        onNext: () => setPhase('boss'),
+      },
+    );
+  }
+  if (session.phase === 'boss' && session.scenario) {
+    return mountBoss(
+      main,
+      session.scenario,
+      session.clientName,
+      session.emoji,
+      session.reasons[1],
+      () => {
+        session.reasons[1] = true;
+        paintHud();
+      },
+      () => setPhase('finale'),
+    );
+  }
+  if (session.phase === 'finale') {
+    return mountFinale(
+      main,
+      session.reasons[2],
+      () => {
+        session.reasons[2] = true;
+        paintHud();
+      },
+      replay,
+    );
+  }
+  session.phase = 'intro';
+  return mountIntro(main, () => setPhase('attack'));
+}
+
+function setPhase(phase: Phase): void {
+  session.phase = phase;
+  if (parsePage() !== 'game') location.hash = '#/';
+  else render();
+}
+
+function begin(request: string, presetId: string | null, client: ClientCard): void {
+  session.phase = 'build';
+  session.request = request;
+  session.presetId = presetId;
+  session.clientName = client.name;
+  session.emoji = client.emoji;
+  session.urgency = client.urgency;
+  session.scenario = null;
+  session.offline = false;
+  session.limited = false;
+  session.squashed = [];
+  session.reasons = [false, false, false];
+  session.featuredId = null;
+  render();
+}
+
+function replay(): void {
+  const presets = listPresets();
+  const index = presets.findIndex((preset) => preset.id === session.presetId);
+  const next = presets[(index + 1 + presets.length) % presets.length];
+  session.phase = 'attack';
+  session.scenario = null;
+  session.squashed = [];
+  session.reasons = [false, false, false];
+  session.offline = false;
+  session.limited = false;
+  session.request = '';
+  session.presetId = null;
+  session.featuredId = next?.id ?? null;
+  session.clientName = '';
+  session.emoji = '';
+  session.urgency = '';
+  render();
 }
 
 window.addEventListener('hashchange', () => render());
