@@ -17,4 +17,5 @@ export interface DecomposeResult {
 export interface DecomposeCall {
   ok: boolean;
   data: DecomposeResult;
+  message?: string;
 }

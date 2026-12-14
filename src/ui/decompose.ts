@@ -35,7 +35,7 @@ function renderCall(container: HTMLElement, call: DecomposeCall): void {
     container.append(
       el('p', {
         className: 'error',
-        text: 'Не удалось получить ответ сервера. Ждали не дольше 25 секунд.',
+        text: call.message ?? 'Не удалось получить ответ сервера. Ждали не дольше 25 секунд.',
       }),
     );
   }
