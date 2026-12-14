@@ -1,86 +1,156 @@
-export const NODE_TYPES = ['source', 'integration', 'queue', 'storage', 'llm', 'target', 'ui'] as const;
+export const GROUPS = ['core', 'data', 'channel', 'integration', 'ai', 'ops'] as const;
 
-export type NodeType = (typeof NODE_TYPES)[number];
+export type NodeGroup = (typeof GROUPS)[number];
 
 export interface ArchNode {
   id: string;
   label: string;
-  type: NodeType;
+  group: NodeGroup;
 }
 
 export interface ArchEdge {
   from: string;
   to: string;
-  label?: string;
 }
 
-export interface Risk {
+export interface Proof {
+  type: 'real' | 'plan';
+  project: string | null;
+  text: string;
+}
+
+export interface Answer {
+  solution: string;
+  proof: Proof;
+  risks: string;
+}
+
+export type PhaseName = 'early' | 'mid' | 'late';
+
+export interface MeterBand {
+  from: number;
+  to: number;
+  label: string;
+}
+
+export interface ProjectFact {
+  id: string;
   title: string;
-  mitigation: string;
-  node: string | null;
+  nda: boolean;
+  facts: string;
 }
 
-export interface Estimate {
-  agent: string;
-  misha: string;
-  waits: string;
-  real_date: string;
-  agent_h: number;
-  misha_h: number;
-  waits_h: number;
-  total_h: number;
-}
-
-export interface AfterChange {
-  add_nodes: ArchNode[];
-  remove_node_ids: string[];
-  add_edges: ArchEdge[];
-  remove_edges: Array<{ from: string; to: string }>;
-  estimate: Estimate;
-  client_reply: string;
-}
-
-export interface ScenarioBody {
-  summary: string;
-  nodes: ArchNode[];
-  edges: ArchEdge[];
-  risks: Risk[];
-  questions: string[];
-  estimate: Estimate;
-  change_request: string;
-  after_change: AfterChange;
-}
-
-export interface Scenario extends ScenarioBody {
-  source: 'llm' | 'fallback';
-  model: string | null;
-}
-
-export interface RawPreset extends ScenarioBody {
+export interface StartCard {
   id: string;
-  client: string;
-  emoji: string;
-  urgency: string;
-  request: string;
+  title: string;
+  client_text: string;
+  answer: Answer;
+  nodes_add: ArchNode[];
+  edges_add: ArchEdge[];
+  tz_goal: string;
 }
 
-export interface RawFile {
-  presets: RawPreset[];
-  generic: ScenarioBody;
-}
-
-export interface Preset {
+export interface EscalationCard {
   id: string;
-  client: string;
-  emoji: string;
-  urgency: string;
-  request: string;
+  phase: PhaseName;
+  title: string;
+  client_text: string;
+  client_reaction: string;
+  keywords: string[];
+  answer: Answer;
+  nodes_add: ArchNode[];
+  edges_add: ArchEdge[];
+  impossibility_delta: number;
+  tz_item: string;
 }
 
-export type Phase = 'intro' | 'attack' | 'build' | 'boss' | 'finale';
+export interface BossCard {
+  id: string;
+  title: string;
+  client_text: string;
+  impossibility_set: number;
+  answer: Answer;
+  diagram_effect: {
+    keep_groups: NodeGroup[];
+    replace_groups: NodeGroup[];
+    text_keep: string;
+    text_replace: string;
+  };
+  client_reaction: string;
+  tz_item: string;
+}
 
-export interface ClientCard {
-  name: string;
-  emoji: string;
-  urgency: string;
+export interface ReasonCard {
+  id: string;
+  title: string;
+  text: string;
+  evidence: string[];
+}
+
+export interface EggEffect {
+  nodes_add?: ArchNode[];
+  edges_add?: ArchEdge[];
+  impossibility_delta?: number;
+  badge?: string;
+}
+
+export interface EasterEgg {
+  id: string;
+  trigger: { type: string; values?: string[]; target?: string };
+  title: string;
+  response: string;
+  effect?: EggEffect;
+}
+
+export interface ScenarioFile {
+  intro: {
+    title: string;
+    tagline: string;
+    how_to: string[];
+    card_labels: {
+      solution: string;
+      proof_real: string;
+      proof_plan: string;
+      risks: string;
+    };
+    nda_note: string;
+    start_button: string;
+    turns: { count: number; choices_per_turn: number; free_text: boolean };
+  };
+  base_graph: { nodes: ArchNode[]; edges: ArchEdge[] };
+  meter_labels: MeterBand[];
+  projects: ProjectFact[];
+  starts: StartCard[];
+  escalations: EscalationCard[];
+  boss: BossCard;
+  final: {
+    title_template: string;
+    subtitle_template: string;
+    reasons: ReasonCard[];
+    tz: {
+      title_template: string;
+      sections: Array<{ id: string; title: string; source: string }>;
+    };
+    cta: { label: string; contacts: string; note: string };
+  };
+  outro: { headline: string; text: string; secondary: string };
+  free_text: {
+    fallback: {
+      client_reaction: string;
+      answer: Answer;
+      impossibility_delta: number;
+      nodes_add: ArchNode[];
+      edges_add: ArchEdge[];
+    };
+    llm_guardrails: {
+      allowed_projects: string[];
+      must: string[];
+      must_not: string[];
+    };
+  };
+  easter_eggs: EasterEgg[];
+  ai_workflow: {
+    tab_title: string;
+    sections: Array<{ id: string; title: string; body: string }>;
+  };
 }

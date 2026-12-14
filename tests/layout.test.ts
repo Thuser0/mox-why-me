@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { layoutGraph, type PlacedNode } from '../src/game/layout';
-import type { ArchEdge, ArchNode, NodeType } from '../src/game/types';
+import type { ArchEdge, ArchNode, NodeGroup } from '../src/game/types';
 
-function node(id: string, type: NodeType = 'integration'): ArchNode {
-  return { id, label: `Узел ${id}`, type };
+function node(id: string, group: NodeGroup = 'integration'): ArchNode {
+  return { id, label: `Узел ${id}`, group };
 }
 
 function overlaps(a: PlacedNode, b: PlacedNode): boolean {
@@ -47,8 +47,8 @@ describe('раскладка схемы', () => {
     }
   });
 
-  it('держит узлы одного слоя в колонке на десктопе и в ряд на мобильном', () => {
-    const nodes = [node('s', 'source'), node('a', 'target'), node('b', 'storage')];
+  it('держит узлы одного слоя в колонке на десктопе и ниже источника на мобильном', () => {
+    const nodes = [node('s', 'core'), node('a', 'channel'), node('b', 'data')];
     const edges: ArchEdge[] = [
       { from: 's', to: 'a' },
       { from: 's', to: 'b' },
@@ -66,7 +66,7 @@ describe('раскладка схемы', () => {
     const mobileA = mobile.nodes.find((item) => item.id === 'a')!;
     const mobileB = mobile.nodes.find((item) => item.id === 'b')!;
     expect(mobileA.y).toBeGreaterThan(mobileSource.y);
-    expect(mobileA.y).toBe(mobileB.y);
-    expect(mobileA.x).not.toBe(mobileB.x);
+    expect(mobileB.y).toBeGreaterThanOrEqual(mobileA.y);
+    if (mobileA.y === mobileB.y) expect(mobileA.x).not.toBe(mobileB.x);
   });
 });

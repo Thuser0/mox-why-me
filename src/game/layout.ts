@@ -15,8 +15,8 @@ export interface LayoutResult {
   height: number;
 }
 
-const DESKTOP = { w: 168, h: 86, gapX: 40, gapY: 18, pad: 28 };
-const MOBILE = { w: 140, h: 76, gapX: 10, gapY: 12, layerGap: 28, pad: 14, maxW: 328 };
+const DESKTOP = { w: 200, h: 112, gapX: 36, gapY: 16, pad: 20 };
+const MOBILE = { w: 300, h: 108, gapX: 12, gapY: 14, layerGap: 22, pad: 12, maxW: 336 };
 
 export function layoutModeFor(width: number): LayoutMode {
   return width < 760 ? 'mobile' : 'desktop';

@@ -1,15 +1,16 @@
 import json
-import logging
-from pathlib import Path
 
 import httpx
 import pytest
 import respx
+from http.server import BaseHTTPRequestHandler
 
 from api._lib.decompose_core import (
     DEFAULT_MODEL,
     FALLBACK_MODEL,
     OPENROUTER_URL,
+    PLAN_PHRASE,
+    SYSTEM_PROMPT,
     cyrillic_share,
     fallback_decompose,
     normalize_result,
@@ -18,24 +19,14 @@ from api._lib.decompose_core import (
     reset_rate_limit,
 )
 from api.decompose import handler
-from http.server import BaseHTTPRequestHandler
 
-META = {"id", "client", "emoji", "urgency", "request"}
-_FILE = json.loads(Path("api/_lib/scenarios.json").read_text(encoding="utf-8"))
+KETTLE = "Хочу, чтобы чайник на кухне кивал в такт музыке"
 
 
-def _raw(preset_id: str = "onec-crm") -> dict:
-    preset = next(item for item in _FILE["presets"] if item["id"] == preset_id)
-    return {key: value for key, value in preset.items() if key not in META}
-
-
-def _post(request: str, *, preset_id: str | None = None, headers: dict | None = None, env: dict | None = None):
-    payload: dict = {"request": request}
-    if preset_id is not None:
-        payload["preset_id"] = preset_id
+def _post(request: str, *, headers: dict | None = None, env: dict | None = None):
     return process(
         "POST",
-        json.dumps(payload, ensure_ascii=False).encode(),
+        json.dumps({"request": request}, ensure_ascii=False).encode(),
         headers or {},
         env={} if env is None else env,
     )
@@ -47,16 +38,22 @@ def _chat(content: str, status: int = 200) -> httpx.Response:
     return httpx.Response(200, json={"choices": [{"message": {"content": content}}]})
 
 
-def _english(value, key=None):
-    if isinstance(value, str):
-        if key in {"id", "type", "from", "to", "node"}:
-            return value
-        return "Ship the integration today please"
-    if isinstance(value, list):
-        return [_english(item) for item in value]
-    if isinstance(value, dict):
-        return {item_key: _english(item, item_key) for item_key, item in value.items()}
-    return value
+def _valid(**overrides) -> dict:
+    card = {
+        "client_reaction": "Это вы сами придумали? Записываю.",
+        "solution": "Разберу, какой блок схемы затронет требование, и не буду делать вид, что оно уже было.",
+        "proof": {
+            "type": "plan",
+            "project": None,
+            "text": "Не делал, но решение такое: этого кейса в списке проектов нет.",
+        },
+        "risks": "Главный риск — ответить уверенно без факта. Сначала уточняю требование.",
+        "nodes_add": [{"id": "custom_block", "label": "Новый блок под требование", "group": "core"}],
+        "edges_add": [{"from": "api", "to": "custom_block"}],
+        "impossibility_delta": 8,
+    }
+    card.update(overrides)
+    return card
 
 
 @pytest.fixture(autouse=True)
@@ -76,203 +73,149 @@ def test_cyrillic_threshold():
     assert cyrillic_share("Hello team") == 0
 
 
-@pytest.mark.parametrize("preset_id", ["onec-crm", "sber-bot", "parser", "voice", "excel-1c"])
-def test_validation_accepts_preset(preset_id):
-    raw = _raw(preset_id)
-    parsed = normalize_result(raw, "test/model")
+def test_prompt_lists_projects_and_forbids_invention():
+    assert "voice_agro" in SYSTEM_PROMPT
+    assert "13 000" in SYSTEM_PROMPT
+    assert PLAN_PHRASE in SYSTEM_PROMPT
+    assert "клиент под NDA" in SYSTEM_PROMPT
+    assert "Не давай оценку срока" in SYSTEM_PROMPT
+    assert "OPENROUTER_API_KEY" not in SYSTEM_PROMPT
+
+
+def test_fallback_is_three_part_without_estimate():
+    card = fallback_decompose(KETTLE)
+    assert card["source"] == "fallback"
+    assert "estimate" not in card
+    assert card["proof"]["type"] == "plan"
+    assert PLAN_PHRASE in card["proof"]["text"]
+    assert card["solution"]
+    assert card["risks"]
+    assert card["nodes_add"]
+
+
+def test_keyword_match_uses_scenario_card():
+    card = fallback_decompose("Бухгалтерия говорит не трогайте, в 1С нет API")
+    assert card["matched_id"] == "esc_no_1c_api"
+    assert card["source"] == "fallback"
+    assert card["proof"]["type"] == "plan"
+    assert "estimate" not in card
+
+
+def test_small_edit_egg_and_not_reddit():
+    card = fallback_decompose("это же просто маленькая правка")
+    assert card["badge"] == "Мастер маленьких правок"
+    assert any(node["id"] == "tiny_edit" for node in card["nodes_add"])
+    assert "reddit" not in json.dumps(card, ensure_ascii=False).lower()
+
+
+def test_normalize_accepts_real_project_and_coerces_unknown():
+    parsed = normalize_result(_valid(), "test/model")
     assert parsed is not None
     assert parsed["source"] == "llm"
-    assert parsed["summary"] == raw["summary"]
-    assert parsed["nodes"] == raw["nodes"]
-    assert parsed["edges"] == raw["edges"]
-    assert parsed["questions"] == raw["questions"]
-    assert cyrillic_share(parsed["summary"]) >= 0.5
+    assert parsed["proof"]["type"] == "plan"
+    real = _valid(
+        proof={
+            "type": "real",
+            "project": "voice_agro",
+            "text": "Делал голосового агента для закупок агропродукции, клиент под NDA.",
+        }
+    )
+    kept = normalize_result(real, "test/model")
+    assert kept is not None
+    assert kept["proof"]["project"] == "voice_agro"
+    fake = _valid(
+        proof={"type": "real", "project": "react_wizard", "text": "Якобы делал этот проект для выдуманного клиента."}
+    )
+    coerced = normalize_result(fake, "test/model")
+    assert coerced is not None
+    assert coerced["proof"]["type"] == "plan"
+    assert coerced["proof"]["project"] is None
+    assert PLAN_PHRASE in coerced["proof"]["text"]
+    assert "estimate" not in coerced
 
 
-def test_validation_rejects_missing_fields():
-    assert normalize_result({"summary": "Только итог"}, "m") is None
-    broken = _raw()
-    del broken["risks"]
-    assert normalize_result(broken, "m") is None
+def test_normalize_rejects_english_and_missing_parts():
+    english = _valid(solution="Ship it today without a plan")
+    assert normalize_result(english, "m") is None
+    assert normalize_result({"solution": "Только одна часть ответа"}, "m") is None
 
 
-def test_validation_rejects_bad_refs_and_drops_one_bad_edge():
-    broken = _raw()
-    broken["edges"] = [
-        {"from": "nope", "to": "missing"},
-        {"from": "ghost", "to": "void"},
-    ]
-    assert normalize_result(broken, "m") is None
-    kept = _raw()
-    kept["edges"] = list(kept["edges"]) + [{"from": "nope", "to": "missing"}]
-    parsed = normalize_result(kept, "m")
+def test_parse_fenced_json():
+    raw = "```json\n" + json.dumps(_valid(), ensure_ascii=False) + "\n```"
+    parsed = parse_content(raw)
     assert parsed is not None
-    assert all(edge["from"] != "nope" for edge in parsed["edges"])
-    assert len(parsed["edges"]) == len(_raw()["edges"])
+    assert parsed["solution"]
 
 
-def test_validation_rejects_english_only():
-    assert normalize_result(_english(_raw()), "m") is None
-
-
-def test_fence_stripping_and_truncation():
-    payload = _raw()
-    payload["summary"] = "Я" * 500
-    payload["questions"] = list(payload["questions"]) + [
-        "Ещё один вопрос клиенту про доступы?",
-        "И кто подтвердит справочники?",
-    ]
-    payload["nodes"] = [dict(payload["nodes"][0], label="А" * 80), *payload["nodes"][1:]]
-    content = "Вот схема:\n```json\n" + json.dumps(payload, ensure_ascii=False) + "\n```\nконец"
-    parsed_blob = parse_content(content)
-    assert parsed_blob is not None
-    result = normalize_result(parsed_blob, "m")
-    assert result is not None
-    assert result["source"] == "llm"
-    assert len(result["summary"]) == 360
-    assert result["summary"].startswith("Я")
-    assert result["summary"].endswith("…")
-    assert "```" not in result["summary"]
-    assert result["questions"] == _raw()["questions"]
-    assert len(result["nodes"][0]["label"]) == 40
-
-
-def test_no_key_preset_returns_scripted():
+def test_no_key_returns_fallback_without_network():
     with respx.mock:
-        route = respx.post(OPENROUTER_URL)
-        status, body = _post("что угодно", preset_id="sber-bot")
+        route = respx.post(OPENROUTER_URL).mock(return_value=_chat("{}"))
+        status, payload = _post(KETTLE, env={})
     assert status == 200
+    assert payload["source"] == "fallback"
     assert route.called is False
-    assert body == fallback_decompose("что угодно", "sber-bot")
-    assert body["source"] == "fallback"
-    assert body["model"] is None
-    assert body["change_request"] == "А давайте в MAX вместо Telegram"
 
 
-def test_custom_request_is_masked_and_quoted():
-    body = fallback_decompose("Напиши ivan@example.com про акты сверки", None)
-    blob = json.dumps(body, ensure_ascii=False)
-    assert "ivan@example.com" not in blob
-    assert "[скрыто]" in blob
-    assert "акты сверки" in blob
-
-
-def test_valid_llm_json():
-    request = "Свяжите 1С с CRM. Нужно было вчера."
+def test_llm_json():
     with respx.mock:
-        route = respx.post(OPENROUTER_URL).mock(return_value=_chat(json.dumps(_raw(), ensure_ascii=False)))
-        status, body = _post(request, env={"OPENROUTER_API_KEY": "sk-test"})
+        route = respx.post(OPENROUTER_URL).mock(return_value=_chat(json.dumps(_valid(), ensure_ascii=False)))
+        status, payload = _post(KETTLE, env={"OPENROUTER_API_KEY": "test-key"})
     assert status == 200
-    assert body["source"] == "llm"
+    assert payload["source"] == "llm"
+    assert payload["model"] == DEFAULT_MODEL
+    assert "estimate" not in payload
+    body = json.loads(route.calls[0].request.content)
     assert body["model"] == DEFAULT_MODEL
-    assert body["summary"] == _raw()["summary"]
-    sent = json.loads(route.calls[0].request.content.decode())
-    assert sent["model"] == DEFAULT_MODEL
-    assert sent["max_tokens"] == 5000
-    assert sent["temperature"] == 0.4
-    assert sent["reasoning"] == {"effort": "low", "exclude": True}
-    assert "техлид" in sent["messages"][0]["content"]
-    assert request in sent["messages"][1]["content"]
-    assert route.calls[0].request.headers["Authorization"] == "Bearer sk-test"
-    assert b"sk-test" not in route.calls[0].request.content
+    assert "test-key" not in json.dumps(body)
 
 
-def test_primary_429_then_fallback_model_then_script(caplog):
-    caplog.set_level(logging.WARNING, logger="decompose")
-    request = "уникальный складской запрос"
-    env = {
-        "OPENROUTER_API_KEY": "sk-test-secret",
-        "OPENROUTER_MODEL": "custom/model:free",
-        "OPENROUTER_FALLBACK_MODEL": FALLBACK_MODEL,
-        "APP_URL": "https://mox.example",
-    }
+def test_keyword_skips_live_model():
+    with respx.mock:
+        route = respx.post(OPENROUTER_URL).mock(return_value=_chat("{}"))
+        status, payload = _post("В 1С нет API", env={"OPENROUTER_API_KEY": "test-key"})
+    assert status == 200
+    assert payload["matched_id"] == "esc_no_1c_api"
+    assert payload["source"] == "fallback"
+    assert route.called is False
+
+
+def test_fenced_llm_and_fallback_model():
+    fenced = "```json\n" + json.dumps(_valid(), ensure_ascii=False) + "\n```"
     with respx.mock:
         route = respx.post(OPENROUTER_URL).mock(
             side_effect=[
-                _chat("no", status=429),
-                _chat("no", status=500),
-            ],
+                _chat("nope", status=500),
+                _chat(fenced),
+            ]
         )
-        status, body = _post(request, preset_id="onec-crm", env=env)
+        status, payload = _post(KETTLE, env={"OPENROUTER_API_KEY": "test-key"})
     assert status == 200
-    assert body == fallback_decompose(request, "onec-crm")
-    assert body["source"] == "fallback"
+    assert payload["source"] == "llm"
+    assert payload["model"] == FALLBACK_MODEL
     assert route.call_count == 2
-    models = [json.loads(call.request.content.decode())["model"] for call in route.calls]
-    assert models == ["custom/model:free", FALLBACK_MODEL]
-    assert route.calls[0].request.headers["HTTP-Referer"] == "https://mox.example"
-    assert "sk-test-secret" not in caplog.text
-    assert request not in caplog.text
-    assert "UpstreamError" in caplog.text
 
 
-def test_fallback_model_can_succeed():
-    env = {"OPENROUTER_API_KEY": "sk-test", "OPENROUTER_MODEL": "custom/model:free"}
+def test_both_models_fail_to_script():
     with respx.mock:
-        route = respx.post(OPENROUTER_URL).mock(
-            side_effect=[
-                httpx.ReadTimeout("slow"),
-                _chat(json.dumps(_raw("parser"), ensure_ascii=False)),
-            ],
-        )
-        status, body = _post("Парсер цен", env=env)
+        respx.post(OPENROUTER_URL).mock(return_value=_chat("down", status=500))
+        status, payload = _post(KETTLE, env={"OPENROUTER_API_KEY": "test-key"})
     assert status == 200
-    assert body["source"] == "llm"
-    assert body["model"] == FALLBACK_MODEL
-    assert route.call_count == 2
+    assert payload["source"] == "fallback"
+    assert PLAN_PHRASE in payload["proof"]["text"]
 
 
-def test_length_limit():
-    status, body = _post("я" * 1001)
+def test_validation_400_and_rate_limit_429():
+    status, payload = _post("   ")
     assert status == 400
-    assert "error" in body
-    status, body = _post("  " + ("я" * 1001) + "  ")
-    assert status == 400
-    status, body = _post("я" * 1000)
-    assert status == 200
-    status, body = process("POST", json.dumps({"request": "   "}).encode(), {}, env={})
-    assert status == 400
-    status, body = process("POST", json.dumps({"request": ""}).encode(), {}, env={})
-    assert status == 400
-
-
-def test_rate_limit_on_sixth_request():
-    headers = {"X-Forwarded-For": "203.0.113.9, 10.0.0.8"}
+    long_status, _ = _post("я" * 1001)
+    assert long_status == 400
+    method_status, _ = process("GET", b"", {}, env={})
+    assert method_status == 405
+    last = None
     for _ in range(5):
-        status, body = _post("нужен бот", headers=headers)
-        assert status == 200
-        assert body["source"] == "fallback"
-    status, body = _post("нужен бот", headers=headers)
-    assert status == 429
-    assert body["error"] == "Слишком много запросов, попробуйте через минуту"
-    assert body["fallback"] == fallback_decompose("нужен бот")
-    other, other_body = _post("нужен бот", headers={"X-Forwarded-For": "203.0.113.10"})
-    assert other == 200
-    assert other_body["source"] == "fallback"
-
-
-def test_methods_and_never_raises(monkeypatch, caplog):
-    caplog.set_level(logging.WARNING, logger="decompose")
-    status, body = process("GET", b"", {}, env={})
-    assert status == 405
-    status, body = process("OPTIONS", b"", {}, env={})
-    assert status == 204
-    assert body == {}
-    for sample in (b"", b"{", b"\xff", b"null", b"[]", b"x" * 20000):
-        status, payload = process("POST", sample, {}, env={})
-        assert status in (200, 400)
-        assert isinstance(payload, dict)
-    monkeypatch.setattr(
-        "api._lib.decompose_core.fallback_decompose",
-        lambda *_args, **_kwargs: (_ for _ in ()).throw(RuntimeError("sk-super-secret")),
-    )
-    status, body = process(
-        "POST",
-        json.dumps({"request": "Собрать обмен со складом"}, ensure_ascii=False).encode(),
-        {},
-        env={},
-    )
-    assert status == 200
-    assert body["source"] == "fallback"
-    assert "sk-super-secret" not in caplog.text
-    assert "sk-super-secret" not in json.dumps(body)
+        last = _post(KETTLE, env={})
+        assert last[0] == 200
+    blocked, body = _post(KETTLE, env={})
+    assert blocked == 429
+    assert body["fallback"]["source"] == "fallback"
+    assert "estimate" not in body["fallback"]

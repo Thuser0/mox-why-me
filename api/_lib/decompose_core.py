@@ -1,4 +1,4 @@
-"""Разложение задачи: проверка ввода, лимит, OpenRouter и запасной сценарий."""
+"""Свободное усложнение: карточка из трёх частей, живая модель или заготовка."""
 
 from __future__ import annotations
 
@@ -23,52 +23,65 @@ TASK_LIMIT = 1000
 WINDOW_SECONDS = 60.0
 MAX_REQUESTS = 5
 CYRILLIC_MIN = 0.5
+PLAN_PHRASE = "Не делал, но решение такое"
 
-LABEL_LIMIT = 40
-SUMMARY_LIMIT = 360
-EDGE_LABEL_LIMIT = 24
-RISK_TITLE_LIMIT = 80
-RISK_BODY_LIMIT = 220
-QUESTION_LIMIT = 220
-ESTIMATE_LIMIT = 80
-CHANGE_LIMIT = 200
-REPLY_LIMIT = 600
-
-NODE_TYPES = {"source", "integration", "queue", "storage", "llm", "target", "ui"}
-META_KEYS = {"id", "client", "emoji", "urgency", "request"}
-_SLUG_RE = re.compile(r"[a-z][a-z0-9-]{0,31}")
+GROUPS = {"core", "data", "channel", "integration", "ai", "ops"}
+_SLUG_RE = re.compile(r"[a-z][a-z0-9_]{0,40}")
 _EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 _PHONE_RE = re.compile(r"\+?\d(?:[\s\-()]?\d){9,}")
 
-SYSTEM_PROMPT = """Ты старший техлид агентства автоматизации бизнес-процессов (CRM, ERP, 1С, Bitrix24, amoCRM, боты, LLM-агенты).
-Клиент прислал сырой запрос. Спроектируй самый простой рабочий контур: скрипт, один сервис или n8n. Не предлагай микросервисы и Kubernetes, если без них можно обойтись.
+_SCENARIO_PATH = Path(__file__).resolve().parents[2] / "data" / "scenario.json"
+_SCENARIO = json.loads(_SCENARIO_PATH.read_text(encoding="utf-8"))
+_PROJECT_IDS = {item["id"] for item in _SCENARIO["projects"] if isinstance(item, dict) and isinstance(item.get("id"), str)}
 
-Ответь ТОЛЬКО на русском языке и ТОЛЬКО одним JSON-объектом. Без markdown, без пояснений до или после JSON.
-Персональные данные (телефоны, почта, ФИО, номера документов) маскируй и никогда не повторяй.
-
-Схема:
-{"summary":"одно предложение","nodes":[{"id":"slug","label":"до 40 символов","type":"source|integration|queue|storage|llm|target|ui"}],"edges":[{"from":"id","to":"id","label":"коротко"}],"risks":[{"title":"риск","mitigation":"что делаем","node":"id или null"}],"questions":["вопрос","ещё вопрос"],"estimate":{"agent":"~2 ч","misha":"1 ч","waits":"1–2 дня (доступы)","real_date":"через 3 дня","agent_h":2,"misha_h":1,"waits_h":16,"total_h":19},"change_request":"фраза клиента в середине проекта","after_change":{"add_nodes":[{"id":"xlsx","label":"Утренний Excel","type":"storage"}],"remove_node_ids":[],"add_edges":[{"from":"crm","to":"xlsx","label":"утро"}],"remove_edges":[],"estimate":{"agent":"~6 ч","misha":"1 ч","waits":"2–3 дня (доступы)","real_date":"через 4 дня","agent_h":6,"misha_h":1,"waits_h":40,"total_h":47},"client_reply":"вежливый честный ответ: что изменилось, новый срок и один уточняющий вопрос"}}
-
-Ограничения:
-- nodes от 3 до 8. id — латиница, цифры и дефис. type только из списка.
-- edges минимум 2, from и to существуют.
-- risks от 2 до 4, questions от 2 до 3.
-- Оценка реалистична для скорости AI-агента: на типичную задачу агент тратит от 10 минут до 3 часов. waits — ожидание доступов и согласований клиента, не часы кодинга.
-- change_request — правдоподобная смена требования словами клиента.
-- client_reply — честный вежливый ответ по-русски с вопросом и новым сроком. Не обещай «сделаем за вечер», если ждут доступы.
-
-Пример:
-{"summary":"Заказы из 1С падают в CRM одним сценарием с очередью.","nodes":[{"id":"onec","label":"1С: заказы","type":"source"},{"id":"flow","label":"Сценарий обмена","type":"integration"},{"id":"crm","label":"Сделки CRM","type":"target"}],"edges":[{"from":"onec","to":"flow","label":"выгрузка"},{"from":"flow","to":"crm","label":"сделка"}],"risks":[{"title":"Дубль заказа","mitigation":"Идемпотентный ключ номера 1С","node":"flow"},{"title":"Пароль в коде","mitigation":"Секрет только в env сервера","node":"onec"}],"questions":["Какие документы едут в CRM?","Что делать, если записи разошлись?"],"estimate":{"agent":"~2 ч","misha":"1 ч","waits":"1–2 дня (доступы)","real_date":"через 3 дня","agent_h":2,"misha_h":1,"waits_h":16,"total_h":19},"change_request":"А ещё нужна выгрузка в Excel каждое утро","after_change":{"add_nodes":[{"id":"xlsx","label":"Утренний Excel","type":"storage"}],"remove_node_ids":[],"add_edges":[{"from":"crm","to":"xlsx","label":"утро"}],"remove_edges":[],"estimate":{"agent":"~6 ч","misha":"1 ч","waits":"2–3 дня (доступы)","real_date":"через 4 дня","agent_h":6,"misha_h":1,"waits_h":40,"total_h":47},"client_reply":"Утренний Excel добавлю в тот же контур: это ещё около 4 часов агента и день на ваш шаблон колонок. Какие колонки и кому отправлять файл? Честный срок — через 4 дня, не завтра."}}
-"""
-
-# Счётчики живут в памяти процесса: у каждого инстанса свои. На этом масштабе хранилище не нужно.
+# Счётчики живут в памяти процесса: у каждого инстанса свои.
 _hits: dict[str, list[float]] = {}
 _logger = logging.getLogger("decompose")
-_DATA = json.loads(Path(__file__).resolve().with_name("scenarios.json").read_text(encoding="utf-8"))
 
 
 class UpstreamError(Exception):
     """OpenRouter ответил не-2xx. В сообщение ничего не кладём."""
+
+
+def build_system_prompt(scenario: Mapping[str, Any] | None = None) -> str:
+    data = scenario if scenario is not None else _SCENARIO
+    lines = []
+    for item in data.get("projects", []):
+        if not isinstance(item, dict):
+            continue
+        lines.append(f"- {item.get('id')}: {item.get('title')}. {item.get('facts')}")
+    projects = "\n".join(lines)
+    guard = data["free_text"]["llm_guardrails"]
+    must = "\n".join(f"- {line}" for line in guard["must"])
+    must_not = "\n".join(f"- {line}" for line in guard["must_not"])
+    return f"""Ты Михаил, разработчик автоматизации. Заказчик в игре прислал усложнение. Ответь от первого лица карточкой из трёх частей.
+
+Ответь ТОЛЬКО на русском и ТОЛЬКО одним JSON-объектом. Без markdown и без текста вокруг JSON.
+Персональные данные (телефоны, почта, ФИО, номера документов) маскируй и не повторяй.
+Не давай оценку срока в днях или часах. Не обещай «сделаем за N дней».
+
+Проекты, на которые можно сослаться в proof. Иных проектов, клиентов и цифр нет:
+{projects}
+
+Нужно:
+{must}
+
+Нельзя:
+{must_not}
+
+proof.type = "real" только вместе с project = id из списка выше. Иначе type = "plan", project = null, а text начинается с «{PLAN_PHRASE}».
+Клиентов называй только «клиент под NDA».
+nodes_add: от 0 до 6 объектов {{"id":"латиница_и_подчёркивания","label":"коротко по-русски","group":"core|data|channel|integration|ai|ops"}}.
+edges_add: {{"from":"id","to":"id"}}. Узел api — ядро, db — PostgreSQL; их можно использовать, даже если не добавляешь заново.
+impossibility_delta: целое от 0 до 16.
+Не выдумывай технологии, которых нет в списке проектов.
+
+Схема:
+{{"client_reaction":"короткая реплика заказчика","solution":"как решу","proof":{{"type":"plan","project":null,"text":"{PLAN_PHRASE}: этого кейса в списке нет."}},"risks":"риск и как закрою","nodes_add":[{{"id":"custom_block","label":"Новый блок под требование","group":"core"}}],"edges_add":[{{"from":"api","to":"custom_block"}}],"impossibility_delta":8}}
+"""
+
+
+SYSTEM_PROMPT = build_system_prompt()
 
 
 def log_failure(exc: BaseException) -> None:
@@ -93,12 +106,14 @@ def mask_personal(text: str) -> str:
 
 
 def fallback_decompose(request: str, preset_id: str | None = None) -> dict[str, Any]:
-    preset = _preset_by_id(preset_id)
-    if preset is not None:
-        return _with_source(_body(preset))
-    text = " ".join((request or "").split()).strip() or "задача клиента"
-    short = _clip(mask_personal(text), 80)
-    return _with_source(_fill(_clone(_DATA["generic"]), short))
+    del preset_id
+    egg = _match_egg(request)
+    if egg is not None:
+        return _from_egg(egg)
+    card = _match_escalation(request)
+    if card is not None:
+        return _from_escalation(card)
+    return _static_card()
 
 
 def safe_fallback(request: str, preset_id: str | None = None) -> dict[str, Any]:
@@ -106,7 +121,7 @@ def safe_fallback(request: str, preset_id: str | None = None) -> dict[str, Any]:
         return fallback_decompose(request, preset_id)
     except Exception as exc:
         log_failure(exc)
-        return json.loads(json.dumps(_EMERGENCY))
+        return _static_card()
 
 
 def process(
@@ -121,13 +136,20 @@ def process(
         return _process(method, body, headers, env=env, remote_ip=remote_ip)
     except Exception as exc:
         log_failure(exc)
-        return 200, safe_fallback("", None)
+        return 200, safe_fallback("")
 
 
 def run_decompose(request: str, env: Mapping[str, str], preset_id: str | None = None) -> dict[str, Any]:
+    del preset_id
+    egg = _match_egg(request)
+    if egg is not None:
+        return _from_egg(egg)
+    card = _match_escalation(request)
+    if card is not None:
+        return _from_escalation(card)
     api_key = (env.get("OPENROUTER_API_KEY") or "").strip()
     if not api_key:
-        return safe_fallback(request, preset_id)
+        return safe_fallback(request)
     models = _models(env)
     app_url = (env.get("APP_URL") or "").strip() or None
     started = time.monotonic()
@@ -143,7 +165,7 @@ def run_decompose(request: str, env: Mapping[str, str], preset_id: str | None = 
             return parsed
         except Exception as exc:
             log_failure(exc)
-    return safe_fallback(request, preset_id)
+    return safe_fallback(request)
 
 
 def request_completion(
@@ -156,7 +178,7 @@ def request_completion(
     headers = {
         "Authorization": f"Bearer {api_key}",
         "Content-Type": "application/json",
-        "X-Title": "Nuzhno bylo vchera",
+        "X-Title": "Nevozmozhny zakazchik",
     }
     if app_url:
         headers["HTTP-Referer"] = app_url
@@ -169,7 +191,7 @@ def request_completion(
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": _user_message(request)},
             ],
-            "max_tokens": 5000,
+            "max_tokens": 2500,
             "temperature": 0.4,
             "reasoning": {"effort": "low", "exclude": True},
             "response_format": {"type": "json_object"},
@@ -195,38 +217,40 @@ def parse_content(content: str) -> dict[str, Any] | None:
 
 
 def normalize_result(raw: dict[str, Any], model: str) -> dict[str, Any] | None:
-    summary = _text(raw.get("summary"), SUMMARY_LIMIT)
-    change_request = _text(raw.get("change_request"), CHANGE_LIMIT)
-    if not summary or not change_request:
+    solution = _text(raw.get("solution"), 900)
+    risks = _text(raw.get("risks"), 700)
+    reaction = _text(raw.get("client_reaction"), 400)
+    proof_raw = raw.get("proof")
+    if not solution or not risks or not reaction or not isinstance(proof_raw, dict):
         return None
-    nodes, id_map = _nodes(raw.get("nodes"), 8)
-    if len(nodes) < 3:
+    proof_text = _text(proof_raw.get("text"), 900)
+    if not proof_text:
         return None
-    edges = _edges(raw.get("edges"), id_map, {node["id"] for node in nodes})
-    if len(edges) < 2:
+    fields = (solution, proof_text, risks, reaction)
+    if any(cyrillic_share(field) < CYRILLIC_MIN for field in fields):
         return None
-    known = {node["id"] for node in nodes}
-    risks = _risks(raw.get("risks"), id_map, known)
-    questions = _questions(raw.get("questions"))
-    estimate = _estimate(raw.get("estimate"))
-    if risks is None or questions is None or estimate is None:
+    blob = " ".join((*fields, _label_blob(raw.get("nodes_add"))))
+    if cyrillic_share(blob) < CYRILLIC_MIN:
         return None
-    after = _after_change(raw.get("after_change"), id_map, known)
-    if after is None:
+    proof = _proof(proof_raw.get("type"), proof_raw.get("project"), proof_text)
+    if proof is None:
         return None
-    result = {
-        "summary": summary,
-        "nodes": nodes,
-        "edges": edges,
+    delta = _delta(raw.get("impossibility_delta"))
+    if delta is None:
+        return None
+    return {
+        "source": "llm",
+        "model": model,
+        "client_reaction": reaction,
+        "solution": solution,
+        "proof": proof,
         "risks": risks,
-        "questions": questions,
-        "estimate": estimate,
-        "change_request": change_request,
-        "after_change": after,
+        "nodes_add": _nodes(raw.get("nodes_add")),
+        "edges_add": _edges(raw.get("edges_add")),
+        "impossibility_delta": delta,
+        "matched_id": None,
+        "badge": None,
     }
-    if cyrillic_share(_human_blob(result)) < CYRILLIC_MIN:
-        return None
-    return {"source": "llm", "model": model, **result}
 
 
 def client_ip(headers: Mapping[str, str], remote_ip: str | None) -> str:
@@ -253,16 +277,16 @@ def _process(
         return 204, {}
     if method_name != "POST":
         return 405, {"error": "Метод не поддерживается"}
-    request, preset_id, error = _parse_body(body)
+    request, error = _parse_body(body)
     if error or request is None:
         return 400, {"error": error or "Нужен JSON с текстовым полем request"}
     if not _allow(client_ip(headers or {}, remote_ip)):
         return 429, {
             "error": "Слишком много запросов, попробуйте через минуту",
-            "fallback": safe_fallback(request, preset_id),
+            "fallback": safe_fallback(request),
         }
     settings = env if env is not None else os.environ
-    return 200, run_decompose(request, settings, preset_id)
+    return 200, run_decompose(request, settings)
 
 
 def _models(env: Mapping[str, str]) -> list[str]:
@@ -275,39 +299,197 @@ def _models(env: Mapping[str, str]) -> list[str]:
 
 def _user_message(request: str) -> str:
     masked = mask_personal(request)
-    return f"Запрос клиента:\n{masked}\n\nВерни один JSON по схеме. Не повторяй персональные данные."
+    return (
+        "Усложнение от заказчика:\n"
+        f"{masked}\n\n"
+        "Верни один JSON карточки. Клиентов называй только «клиент под NDA». "
+        "Не выдумывай проекты и не ставь оценку в днях."
+    )
 
 
-def _preset_by_id(preset_id: str | None) -> dict[str, Any] | None:
-    if not preset_id:
-        return None
-    for preset in _DATA.get("presets", []):
-        if isinstance(preset, dict) and preset.get("id") == preset_id:
-            return preset
+def _fold(text: str) -> str:
+    return text.casefold().replace("ё", "е")
+
+
+def _mentions_reddit(egg: Mapping[str, Any]) -> bool:
+    blob = json.dumps(egg, ensure_ascii=False).casefold()
+    return "reddit" in blob or "реддит" in blob
+
+
+def _match_egg(text: str) -> dict[str, Any] | None:
+    hay = _fold(text or "")
+    for egg in _SCENARIO.get("easter_eggs", []):
+        if not isinstance(egg, dict) or _mentions_reddit(egg):
+            continue
+        trigger = egg.get("trigger")
+        if not isinstance(trigger, dict) or trigger.get("type") != "text_contains":
+            continue
+        values = trigger.get("values")
+        if not isinstance(values, list):
+            continue
+        for value in values:
+            if isinstance(value, str) and _fold(value) and _fold(value) in hay:
+                return egg
     return None
 
 
-def _body(preset: Mapping[str, Any]) -> dict[str, Any]:
-    return {key: _clone(value) for key, value in preset.items() if key not in META_KEYS}
+def _match_escalation(text: str) -> dict[str, Any] | None:
+    hay = _fold(text or "")
+    best: dict[str, Any] | None = None
+    best_score = 0
+    for card in _SCENARIO.get("escalations", []):
+        if not isinstance(card, dict):
+            continue
+        score = 0
+        keywords = card.get("keywords")
+        if not isinstance(keywords, list):
+            continue
+        for keyword in keywords:
+            if not isinstance(keyword, str):
+                continue
+            needle = _fold(keyword)
+            if needle and needle in hay:
+                score += len(needle)
+        if score > best_score:
+            best = card
+            best_score = score
+    return best
 
 
-def _with_source(body: dict[str, Any]) -> dict[str, Any]:
-    return {"source": "fallback", "model": None, **body}
+def _static_card() -> dict[str, Any]:
+    fallback = _SCENARIO["free_text"]["fallback"]
+    answer = fallback["answer"]
+    proof = dict(answer["proof"])
+    text = proof.get("text") or ""
+    if PLAN_PHRASE not in text:
+        text = f"{PLAN_PHRASE}. {text}".strip()
+    return {
+        "source": "fallback",
+        "model": None,
+        "client_reaction": fallback["client_reaction"],
+        "solution": answer["solution"],
+        "proof": {"type": "plan", "project": None, "text": text},
+        "risks": answer["risks"],
+        "nodes_add": json.loads(json.dumps(fallback["nodes_add"])),
+        "edges_add": json.loads(json.dumps(fallback["edges_add"])),
+        "impossibility_delta": fallback["impossibility_delta"],
+        "matched_id": None,
+        "badge": None,
+    }
 
 
-def _fill(value: Any, short: str) -> Any:
-    if isinstance(value, str):
-        parts = re.split(r"(\{\{request_short\}\})", value)
-        return "".join(short if part == "{{request_short}}" else part for part in parts)
-    if isinstance(value, list):
-        return [_fill(item, short) for item in value]
-    if isinstance(value, dict):
-        return {key: _fill(item, short) for key, item in value.items()}
-    return value
+def _from_escalation(card: Mapping[str, Any]) -> dict[str, Any]:
+    answer = card["answer"]
+    proof = dict(answer["proof"])
+    if proof.get("type") != "real":
+        text = proof.get("text") or ""
+        if PLAN_PHRASE not in text:
+            text = f"{PLAN_PHRASE}. {text}".strip()
+        proof = {"type": "plan", "project": None, "text": text}
+    return {
+        "source": "fallback",
+        "model": None,
+        "client_reaction": card["client_reaction"],
+        "solution": answer["solution"],
+        "proof": proof,
+        "risks": answer["risks"],
+        "nodes_add": json.loads(json.dumps(card["nodes_add"])),
+        "edges_add": json.loads(json.dumps(card["edges_add"])),
+        "impossibility_delta": card["impossibility_delta"],
+        "matched_id": card["id"],
+        "badge": None,
+    }
 
 
-def _clone(value: Any) -> Any:
-    return json.loads(json.dumps(value, ensure_ascii=False))
+def _from_egg(egg: Mapping[str, Any]) -> dict[str, Any]:
+    base = _static_card()
+    effect = egg.get("effect") if isinstance(egg.get("effect"), dict) else {}
+    delta = effect.get("impossibility_delta", 0)
+    return {
+        **base,
+        "client_reaction": egg.get("title") or base["client_reaction"],
+        "solution": egg.get("response") or base["solution"],
+        "nodes_add": json.loads(json.dumps(effect.get("nodes_add") or [])),
+        "edges_add": json.loads(json.dumps(effect.get("edges_add") or [])),
+        "impossibility_delta": delta if isinstance(delta, int) and not isinstance(delta, bool) else 0,
+        "matched_id": None,
+        "badge": effect.get("badge") if isinstance(effect.get("badge"), str) else None,
+    }
+
+
+def _proof(kind: object, project: object, text: str) -> dict[str, Any] | None:
+    if kind == "real" and isinstance(project, str) and project in _PROJECT_IDS:
+        return {"type": "real", "project": project, "text": text}
+    if PLAN_PHRASE not in text:
+        text = _clip(f"{PLAN_PHRASE}. {text}", 900)
+    return {"type": "plan", "project": None, "text": text}
+
+
+def _delta(value: object) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    if isinstance(value, float) and not value.is_integer():
+        return None
+    number = int(value)
+    if number < 0 or number > 30:
+        return None
+    return number
+
+
+def _nodes(value: object) -> list[dict[str, str]]:
+    if not isinstance(value, list):
+        return []
+    found: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for item in value:
+        if not isinstance(item, dict):
+            continue
+        node_id = item.get("id")
+        label = _text(item.get("label"), 120)
+        group = item.get("group")
+        if not isinstance(node_id, str) or _SLUG_RE.fullmatch(node_id) is None:
+            continue
+        if node_id in seen or not label or group not in GROUPS:
+            continue
+        seen.add(node_id)
+        found.append({"id": node_id, "label": label, "group": group})
+        if len(found) == 6:
+            break
+    return found
+
+
+def _edges(value: object) -> list[dict[str, str]]:
+    if not isinstance(value, list):
+        return []
+    found: list[dict[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+    for item in value:
+        if not isinstance(item, dict):
+            continue
+        src = item.get("from")
+        dst = item.get("to")
+        if not isinstance(src, str) or not isinstance(dst, str):
+            continue
+        if _SLUG_RE.fullmatch(src) is None or _SLUG_RE.fullmatch(dst) is None or src == dst:
+            continue
+        key = (src, dst)
+        if key in seen:
+            continue
+        seen.add(key)
+        found.append({"from": src, "to": dst})
+        if len(found) == 8:
+            break
+    return found
+
+
+def _label_blob(value: object) -> str:
+    if not isinstance(value, list):
+        return ""
+    parts: list[str] = []
+    for item in value:
+        if isinstance(item, dict) and isinstance(item.get("label"), str):
+            parts.append(item["label"])
+    return " ".join(parts)
 
 
 def _allow(ip: str) -> bool:
@@ -322,32 +504,24 @@ def _allow(ip: str) -> bool:
     return True
 
 
-def _parse_body(body: bytes) -> tuple[str | None, str | None, str | None]:
+def _parse_body(body: bytes) -> tuple[str | None, str | None]:
     if len(body) > BODY_LIMIT:
-        return None, None, "Слишком большое тело запроса"
+        return None, "Слишком большое тело запроса"
     try:
         payload = json.loads(body.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError):
-        return None, None, "Нужен JSON с текстовым полем request"
+        return None, "Нужен JSON с текстовым полем request"
     if not isinstance(payload, dict):
-        return None, None, "Нужен JSON с текстовым полем request"
+        return None, "Нужен JSON с текстовым полем request"
     request = payload.get("request")
     if not isinstance(request, str):
-        return None, None, "Нужен JSON с текстовым полем request"
+        return None, "Нужен JSON с текстовым полем request"
     request = request.strip()
     if not request:
-        return None, None, "Запрос не должен быть пустым"
+        return None, "Запрос не должен быть пустым"
     if len(request) > TASK_LIMIT:
-        return None, None, "Запрос длиннее 1000 символов"
-    preset_raw = payload.get("preset_id")
-    preset_id = None
-    if isinstance(preset_raw, str):
-        cleaned = preset_raw.strip().lower()
-        if cleaned and re.fullmatch(r"[a-z0-9-]{1,64}", cleaned):
-            preset_id = cleaned
-    elif preset_raw is not None:
-        return None, None, "preset_id должен быть строкой"
-    return request, preset_id, None
+        return None, "Запрос длиннее 1000 символов"
+    return request, None
 
 
 def _header(headers: Mapping[str, str], name: str) -> str:
@@ -435,266 +609,3 @@ def _text(value: object, limit: int) -> str:
     if not isinstance(value, str):
         return ""
     return _clip(value, limit)
-
-
-def _slug(value: str) -> str | None:
-    text = value.strip().lower().replace("_", "-")
-    text = re.sub(r"[^a-z0-9-]+", "-", text)
-    text = re.sub(r"-{2,}", "-", text).strip("-")
-    if not text:
-        return None
-    if not text[0].isalpha():
-        text = f"n-{text}"
-    text = text[:32].strip("-")
-    if not text or not _SLUG_RE.fullmatch(text):
-        return None
-    return text
-
-
-def _hours(value: object) -> float | None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return None
-    number = float(value)
-    if number != number or number in (float("inf"), float("-inf")):
-        return None
-    return round(max(0.0, min(400.0, number)), 2)
-
-
-def _nodes(value: object, limit: int) -> tuple[list[dict[str, Any]], dict[str, str]]:
-    nodes: list[dict[str, Any]] = []
-    id_map: dict[str, str] = {}
-    used: set[str] = set()
-    if not isinstance(value, list):
-        return nodes, id_map
-    for item in value:
-        if len(nodes) >= limit or not isinstance(item, dict):
-            continue
-        original = item.get("id")
-        if not isinstance(original, str):
-            continue
-        slug = _slug(original)
-        label = _text(item.get("label"), LABEL_LIMIT)
-        kind = item.get("type")
-        if slug is None or slug in used or not label or kind not in NODE_TYPES:
-            continue
-        used.add(slug)
-        id_map[original] = slug
-        id_map.setdefault(slug, slug)
-        nodes.append({"id": slug, "label": label, "type": kind})
-    return nodes, id_map
-
-
-def _resolve(ref: object, id_map: Mapping[str, str], known: set[str]) -> str | None:
-    if not isinstance(ref, str):
-        return None
-    if ref in id_map and id_map[ref] in known:
-        return id_map[ref]
-    slug = _slug(ref)
-    if slug is not None and slug in known:
-        return slug
-    return None
-
-
-def _edges(value: object, id_map: Mapping[str, str], known: set[str]) -> list[dict[str, Any]]:
-    edges: list[dict[str, Any]] = []
-    seen: set[tuple[str, str]] = set()
-    if not isinstance(value, list):
-        return edges
-    for item in value:
-        if not isinstance(item, dict):
-            continue
-        source = _resolve(item.get("from"), id_map, known)
-        target = _resolve(item.get("to"), id_map, known)
-        if source is None or target is None or source == target:
-            continue
-        pair = (source, target)
-        if pair in seen:
-            continue
-        seen.add(pair)
-        edge: dict[str, Any] = {"from": source, "to": target}
-        label = _text(item.get("label"), EDGE_LABEL_LIMIT) if isinstance(item.get("label"), str) else ""
-        if label:
-            edge["label"] = label
-        edges.append(edge)
-    return edges
-
-
-def _risks(value: object, id_map: Mapping[str, str], known: set[str]) -> list[dict[str, Any]] | None:
-    if not isinstance(value, list):
-        return None
-    risks: list[dict[str, Any]] = []
-    for item in value:
-        if len(risks) == 4 or not isinstance(item, dict):
-            continue
-        title = _text(item.get("title"), RISK_TITLE_LIMIT)
-        mitigation = _text(item.get("mitigation"), RISK_BODY_LIMIT)
-        if not title or not mitigation:
-            continue
-        node = item.get("node")
-        resolved = None if node is None else _resolve(node, id_map, known)
-        risks.append({"title": title, "mitigation": mitigation, "node": resolved})
-    if len(risks) < 2:
-        return None
-    return risks
-
-
-def _questions(value: object) -> list[str] | None:
-    if not isinstance(value, list):
-        return None
-    questions: list[str] = []
-    for item in value:
-        if len(questions) == 3:
-            break
-        text = _text(item, QUESTION_LIMIT)
-        if text:
-            questions.append(text)
-    if len(questions) < 2:
-        return None
-    return questions
-
-
-def _estimate(value: object) -> dict[str, Any] | None:
-    if not isinstance(value, dict):
-        return None
-    result: dict[str, Any] = {}
-    for key in ("agent", "misha", "waits", "real_date"):
-        text = _text(value.get(key), ESTIMATE_LIMIT)
-        if not text:
-            return None
-        result[key] = text
-    for key in ("agent_h", "misha_h", "waits_h", "total_h"):
-        number = _hours(value.get(key))
-        if number is None:
-            return None
-        result[key] = number
-    return result
-
-
-def _after_change(value: object, id_map: Mapping[str, str], known: set[str]) -> dict[str, Any] | None:
-    if not isinstance(value, dict):
-        return None
-    remove_ids: list[str] = []
-    raw_remove = value.get("remove_node_ids")
-    if not isinstance(raw_remove, list):
-        return None
-    for item in raw_remove:
-        resolved = _resolve(item, id_map, known)
-        if resolved and resolved not in remove_ids:
-            remove_ids.append(resolved)
-    remaining = set(known)
-    for node_id in remove_ids:
-        remaining.discard(node_id)
-    add_nodes, add_map = _nodes(value.get("add_nodes"), 4)
-    kept: list[dict[str, Any]] = []
-    for node in add_nodes:
-        if node["id"] in remaining:
-            continue
-        remaining.add(node["id"])
-        kept.append(node)
-    for original, slug in add_map.items():
-        if slug in remaining:
-            id_map_extra = dict(id_map)
-            id_map_extra[original] = slug
-            id_map = id_map_extra
-    add_edges = _edges(value.get("add_edges"), id_map, remaining)
-    raw_drop = value.get("remove_edges")
-    if not isinstance(raw_drop, list):
-        return None
-    remove_edges: list[dict[str, str]] = []
-    seen: set[tuple[str, str]] = set()
-    for item in raw_drop:
-        if not isinstance(item, dict):
-            continue
-        source = _resolve(item.get("from"), id_map, known)
-        target = _resolve(item.get("to"), id_map, known)
-        if source is None or target is None:
-            continue
-        pair = (source, target)
-        if pair in seen:
-            continue
-        seen.add(pair)
-        remove_edges.append({"from": source, "to": target})
-    reply = _text(value.get("client_reply"), REPLY_LIMIT)
-    estimate = _estimate(value.get("estimate"))
-    if not reply or estimate is None or not remaining:
-        return None
-    return {
-        "add_nodes": kept,
-        "remove_node_ids": remove_ids,
-        "add_edges": add_edges,
-        "remove_edges": remove_edges,
-        "estimate": estimate,
-        "client_reply": reply,
-    }
-
-
-def _human_blob(data: Mapping[str, Any]) -> str:
-    parts: list[str] = [data["summary"], data["change_request"], data["after_change"]["client_reply"]]
-    parts.extend(data["questions"])
-    for node in list(data["nodes"]) + list(data["after_change"]["add_nodes"]):
-        parts.append(node["label"])
-    for edge in list(data["edges"]) + list(data["after_change"]["add_edges"]):
-        label = edge.get("label")
-        if isinstance(label, str) and label:
-            parts.append(label)
-    for risk in data["risks"]:
-        parts.append(risk["title"])
-        parts.append(risk["mitigation"])
-    for estimate in (data["estimate"], data["after_change"]["estimate"]):
-        parts.extend([estimate["agent"], estimate["misha"], estimate["waits"], estimate["real_date"]])
-    return "\n".join(parts)
-
-
-try:
-    _EMERGENCY = fallback_decompose("задача клиента", None)
-except Exception:
-    _EMERGENCY = {
-        "source": "fallback",
-        "model": None,
-        "summary": "Минимальный контур: один скрипт, журнал и повтор.",
-        "nodes": [
-            {"id": "inbox", "label": "Входящий запрос", "type": "source"},
-            {"id": "flow", "label": "Скрипт или n8n", "type": "integration"},
-            {"id": "out", "label": "Результат клиенту", "type": "target"},
-        ],
-        "edges": [
-            {"from": "inbox", "to": "flow", "label": "вход"},
-            {"from": "flow", "to": "out", "label": "отдача"},
-        ],
-        "risks": [
-            {"title": "Задача без границ", "mitigation": "Фиксируем один контур.", "node": "flow"},
-            {"title": "Секрет в коде", "mitigation": "Ключи только в env сервера.", "node": "flow"},
-        ],
-        "questions": [
-            "Что должно измениться после запуска?",
-            "Какие системы уже есть?",
-        ],
-        "estimate": {
-            "agent": "~2 ч",
-            "misha": "1 ч",
-            "waits": "1–2 дня (ответы)",
-            "real_date": "через 3 дня",
-            "agent_h": 2,
-            "misha_h": 1,
-            "waits_h": 16,
-            "total_h": 19,
-        },
-        "change_request": "А ещё нужна выгрузка в Excel каждое утро",
-        "after_change": {
-            "add_nodes": [{"id": "xlsx", "label": "Утренний Excel", "type": "storage"}],
-            "remove_node_ids": [],
-            "add_edges": [{"from": "flow", "to": "xlsx", "label": "утро"}],
-            "remove_edges": [],
-            "estimate": {
-                "agent": "~6 ч",
-                "misha": "1 ч",
-                "waits": "2–3 дня (шаблон)",
-                "real_date": "через 4 дня",
-                "agent_h": 6,
-                "misha_h": 1,
-                "waits_h": 40,
-                "total_h": 47,
-            },
-            "client_reply": "Утренний Excel добавлю в тот же контур. Какие колонки нужны? Честный срок — через 4 дня.",
-        },
-    }

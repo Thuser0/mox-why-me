@@ -38,7 +38,7 @@ export const stackItems: readonly StackItem[] = [
   {
     id: 'ide',
     title: 'AI/IDE',
-    text: 'Cursor Agent: модели Grok 4.7 / Composer 2.5; архитектура и ревью — AI-ассистент-архитектор под руководством Михаила.',
+    text: 'Cursor Agent. Эта сборка: grok-4.7-high. Раньше в репозитории также grok-4.7-medium и composer-2.5. Архитектуру и ревью вёл ассистент-архитектор, Михаил принимал результат.',
   },
 ];
 

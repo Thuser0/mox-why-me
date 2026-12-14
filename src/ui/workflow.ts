@@ -1,14 +1,14 @@
-import { workflowSections, worklogLink } from '../content/workflow';
+import { workflowSections, workflowTitle, worklogLink } from '../content/workflow';
 import { el, focusHeading } from './dom';
 
 export function renderWorkflow(root: HTMLElement): void {
   root.replaceChildren();
   root.append(
     el('p', { className: 'kicker', text: 'Как делался этот проект' }),
-    el('h1', { text: 'AI Workflow' }),
+    el('h1', { text: workflowTitle }),
     el('p', {
       className: 'lead',
-      text: 'Как собирался этот сайт: кто что делал, какие модели, где агент ошибся и сколько это заняло.',
+      text: 'Как делалась эта игра: что писал AI, а что делал я.',
     }),
   );
   const stack = el('div', { className: 'stack' });

@@ -1,16 +1,15 @@
 import type { LayoutMode, PlacedNode } from '../game/layout';
-import type { ArchEdge, NodeType } from '../game/types';
+import type { ArchEdge, NodeGroup } from '../game/types';
 import {
   seedFrom,
   sketchArrowhead,
   sketchCubic,
   sketchNode,
-  sketchScribble,
   type MarkerShape,
   type Pt,
 } from './sketch';
 
-export type DrawStatus = 'enter' | 'same' | 'added' | 'removed';
+export type DrawStatus = 'same' | 'added' | 'keep' | 'replace';
 
 export interface DrawNode extends PlacedNode {
   status: DrawStatus;
@@ -22,17 +21,16 @@ export interface DrawEdge extends ArchEdge {
 
 const INK = '#1d1d1f';
 const BLUE = '#1f5fbf';
-const RED = '#d6342c';
 const GREEN = '#217a45';
+const OCHRE = '#8a5a12';
 
-const TYPE_LABEL: Record<NodeType, string> = {
-  source: 'источник',
+const GROUP_LABEL: Record<NodeGroup, string> = {
+  core: 'ядро',
+  data: 'данные',
+  channel: 'канал',
   integration: 'связка',
-  queue: 'очередь',
-  storage: 'хранилище',
-  llm: 'модель',
-  target: 'приёмник',
-  ui: 'интерфейс',
+  ai: 'модель',
+  ops: 'эксплуатация',
 };
 
 const SVG = 'http://www.w3.org/2000/svg';
@@ -46,23 +44,23 @@ function svg<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string,
   return node;
 }
 
-function markerShape(type: NodeType): MarkerShape {
-  if (type === 'storage') return 'cylinder';
-  if (type === 'queue') return 'pill';
-  if (type === 'llm') return 'cloud';
-  if (type === 'ui') return 'screen';
+function markerShape(group: NodeGroup): MarkerShape {
+  if (group === 'data') return 'cylinder';
+  if (group === 'channel') return 'screen';
+  if (group === 'ai') return 'cloud';
+  if (group === 'ops') return 'pill';
   return 'box';
 }
 
 function nodeInk(node: DrawNode): string {
-  if (node.status === 'removed') return RED;
-  if (node.status === 'added') return node.type === 'llm' || node.type === 'integration' ? BLUE : GREEN;
-  if (node.type === 'llm' || node.type === 'integration') return BLUE;
+  if (node.status === 'keep') return GREEN;
+  if (node.status === 'replace') return OCHRE;
+  if (node.status === 'added') return node.group === 'ai' || node.group === 'integration' ? BLUE : GREEN;
+  if (node.group === 'ai' || node.group === 'integration') return BLUE;
   return INK;
 }
 
 function edgeInk(status: DrawStatus): string {
-  if (status === 'removed') return RED;
   if (status === 'added') return BLUE;
   return INK;
 }
@@ -100,10 +98,10 @@ function smoothCubic(points: [Pt, Pt, Pt, Pt]): string {
   return `M ${p0.x} ${p0.y} C ${p1.x} ${p1.y}, ${p2.x} ${p2.y}, ${p3.x} ${p3.y}`;
 }
 
-function pen(d: string, color: string, width: string, fill: string): SVGPathElement {
+function pen(d: string, color: string, width: string): SVGPathElement {
   return svg('path', {
     d,
-    fill,
+    fill: 'none',
     stroke: color,
     'stroke-width': width,
     'stroke-linecap': 'round',
@@ -125,6 +123,8 @@ export function drawGraph(
   const uid = `g${++seq}`;
   const root = svg('svg', {
     viewBox: `0 0 ${size.width} ${size.height}`,
+    width: String(size.width),
+    height: String(size.height),
     role: 'img',
     'aria-label': label,
   });
@@ -138,16 +138,11 @@ export function drawGraph(
     if (!from || !to) return;
     const points = curvePoints(from, to, mode);
     const color = edgeInk(edge.status);
-    const drawIn = !reduced && (edge.status === 'enter' || edge.status === 'added');
+    const drawIn = !reduced && edge.status === 'added';
     const [first, second] = sketchCubic(points[0], points[1], points[2], points[3], seedFrom(`${edge.from}>${edge.to}`), 1.5);
     [first, second].forEach((d, pass) => {
-      const path = pen(d, color, pass === 0 ? '2.1' : '1.25', 'none');
+      const path = pen(d, color, pass === 0 ? '2.1' : '1.25');
       path.classList.add('edge', `is-${edge.status}`);
-      if (pass === 0 && edge.label) {
-        const title = svg('title');
-        title.textContent = edge.label;
-        path.append(title);
-      }
       if (drawIn) {
         path.dataset.delay = String(index * 50);
         animated.push(path);
@@ -156,14 +151,14 @@ export function drawGraph(
     });
     const angle = Math.atan2(points[3].y - points[2].y, points[3].x - points[2].x);
     for (const d of sketchArrowhead(points[3], angle, seedFrom(`a-${edge.from}-${edge.to}`), 9)) {
-      const path = pen(d, color, '1.7', 'none');
+      const path = pen(d, color, '1.7');
       if (drawIn) {
         path.dataset.delay = String(160 + index * 50);
         animated.push(path);
       }
       root.append(path);
     }
-    if (!reduced && edge.status !== 'removed') {
+    if (!reduced) {
       const id = `${uid}-e${index}`;
       const guide = svg('path', { id, d: smoothCubic(points), fill: 'none', stroke: 'none' });
       root.append(guide);
@@ -185,21 +180,13 @@ export function drawGraph(
     const color = nodeInk(node);
     const group = svg('g', { transform: `translate(${node.x} ${node.y})`, class: `status-${node.status}` });
     const title = svg('title');
-    title.textContent = `${node.label}, ${TYPE_LABEL[node.type]}`;
+    title.textContent = `${node.label}, ${GROUP_LABEL[node.group]}`;
     group.append(title);
-    const drawIn = !reduced && (node.status === 'enter' || node.status === 'added');
-    const drawing = sketchNode(
-      markerShape(node.type),
-      3,
-      3,
-      node.w - 6,
-      node.h - 6,
-      seedFrom(`${node.id}:${node.status}`),
-      1.15,
-    );
+    const drawIn = !reduced && node.status === 'added';
+    const drawing = sketchNode(markerShape(node.group), 3, 3, node.w - 6, node.h - 6, seedFrom(`${node.id}:${node.status}`), 1.15);
     drawing.strokes.forEach((pair) => {
       pair.forEach((d, pass) => {
-        const path = pen(d, color, pass === 0 ? '1.9' : '1.15', 'none');
+        const path = pen(d, color, pass === 0 ? '1.9' : '1.15');
         if (pass === 1) path.setAttribute('stroke-opacity', '0.72');
         if (drawIn) {
           path.dataset.delay = String(index * 70);
@@ -217,31 +204,18 @@ export function drawGraph(
     });
     foreign.setAttribute('pointer-events', 'none');
     const copy = document.createElementNS('http://www.w3.org/1999/xhtml', 'div');
-    copy.setAttribute('class', `node-copy ${drawIn ? 'is-writing' : 'is-inked'}`);
+    copy.setAttribute('class', `node-copy ${drawIn ? 'is-writing' : 'is-inked'} status-${node.status}`);
     if (drawIn) copy.style.setProperty('--label-delay', `${0.58 + index * 0.07}s`);
     copy.style.color = color;
     const typeEl = document.createElement('span');
     typeEl.className = 'node-type';
-    typeEl.textContent = TYPE_LABEL[node.type];
+    typeEl.textContent = GROUP_LABEL[node.group];
     const nameEl = document.createElement('span');
     nameEl.className = 'node-name';
     nameEl.textContent = node.label;
     copy.append(typeEl, nameEl);
     foreign.append(copy);
     group.append(foreign);
-
-    if (node.status === 'removed') {
-      for (const pair of sketchScribble(6, 8, node.w - 12, node.h - 16, seedFrom(`x-${node.id}`))) {
-        for (const d of pair) {
-          const path = pen(d, RED, '1.8', 'none');
-          if (!reduced) {
-            path.dataset.delay = String(200 + index * 40);
-            animated.push(path);
-          }
-          group.append(path);
-        }
-      }
-    }
     root.append(group);
   });
 

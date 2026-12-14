@@ -1,55 +1,46 @@
-import { button, el, svgEl } from './dom';
-import { createConsole } from './console';
-import { seedFrom, sketchArrowhead, sketchCubic, sketchNode } from './sketch';
+import { button, el, focusHeading } from './dom';
+import { scenario } from '../game/scenario';
+import { appendRichText } from './rich-text';
 
-function marginSketch(): SVGSVGElement {
-  const root = svgEl('svg', { viewBox: '0 0 168 96', class: 'hero-doodle', 'aria-hidden': 'true' });
-  const add = (pair: readonly string[], color: string) => {
-    for (const d of pair) {
-      root.append(
-        svgEl('path', {
-          d,
-          fill: 'none',
-          stroke: color,
-          'stroke-width': '1.7',
-          'stroke-linecap': 'round',
-          'stroke-linejoin': 'round',
-        }),
-      );
-    }
-  };
-  for (const pair of sketchNode('box', 6, 22, 58, 40, seedFrom('intro-box'), 1.1).strokes) add(pair, '#1d1d1f');
-  for (const pair of sketchNode('cloud', 100, 16, 60, 42, seedFrom('intro-cloud'), 1.05).strokes) add(pair, '#1f5fbf');
-  add(sketchCubic({ x: 66, y: 42 }, { x: 78, y: 18 }, { x: 86, y: 58 }, { x: 98, y: 36 }, seedFrom('intro-link'), 1.2), '#1d1d1f');
-  add(sketchArrowhead({ x: 98, y: 36 }, 0, seedFrom('intro-head'), 8), '#1d1d1f');
-  return root;
+export function renderIntro(root: HTMLElement, onStart: () => void): void {
+  const intro = scenario.intro;
+  root.replaceChildren();
+  root.append(
+    el('p', { className: 'kicker', text: 'тетрадь техлида' }),
+    el('h1', { text: intro.title }),
+    el('p', { className: 'lead hand-lead', text: intro.tagline }),
+  );
+  const list = el('ol', { className: 'how' });
+  for (const step of intro.how_to) list.append(el('li', { text: step }));
+  const note = el('p', { className: 'nda-note' });
+  appendRichText(note, intro.nda_note);
+  const go = button(intro.start_button, {
+    className: 'btn btn-go',
+    attrs: { 'aria-label': intro.start_button },
+  });
+  go.addEventListener('click', onStart);
+  root.append(list, note, go);
+  focusHeading(root);
 }
 
-export function mountIntro(root: HTMLElement, onStart: () => void): () => void {
+export function renderStarts(root: HTMLElement, onPick: (id: string) => void): void {
   root.replaceChildren();
-  const { frame, body } = createConsole('лист 01');
-  const hero = el('div', { className: 'hero' });
-  const copy = el('div', { className: 'hero-copy' });
-  const start = button('Открыть входящие', {
-    className: 'btn btn-go',
-    attrs: { 'aria-label': 'Открыть входящие и начать смену' },
-  });
-  start.addEventListener('click', onStart);
-  copy.append(
-    el('p', { className: 'kicker', text: 'тетрадь смены' }),
-    el('h1', { className: 'hero-title', text: 'Нужно было вчера' }),
-    el('p', {
-      className: 'hero-sub',
-      text: 'Клиент уже написал. Дальше — набросать контур, закрыть риски и назвать срок, который не придётся забирать.',
-    }),
-    el('p', {
-      className: 'hero-by',
-      text: 'Михаил Маляренко держит архитектуру и разговор. Код пишет Cursor-агент. В прод — после ревью.',
-    }),
-    start,
+  root.append(
+    el('p', { className: 'kicker', text: 'вы заказчик' }),
+    el('h1', { text: scenario.intro.how_to[0] ?? 'Выберите стартовый запрос' }),
   );
-  hero.append(copy, marginSketch());
-  body.append(hero);
-  root.append(frame);
-  return () => undefined;
+  const list = el('div', { className: 'choice-list' });
+  for (const start of scenario.starts) {
+    const card = button('', {
+      className: 'choice',
+      attrs: { 'aria-label': `Стартовый запрос: ${start.title}` },
+    });
+    const quote = el('span', { className: 'choice-quote' });
+    appendRichText(quote, start.client_text);
+    card.append(el('strong', { text: start.title }), quote);
+    card.addEventListener('click', () => onPick(start.id));
+    list.append(card);
+  }
+  root.append(list);
+  focusHeading(root);
 }

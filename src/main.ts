@@ -1,71 +1,43 @@
 import './styles.css';
-import { listPresets } from './api/fallback';
-import type { DecomposeCall } from './api/types';
-import type { ClientCard, Phase, Scenario } from './game/types';
-import { mountArchitecture } from './ui/architecture';
-import { mountAttack } from './ui/attack';
-import { mountBoss } from './ui/boss';
-import { renderContacts } from './ui/contacts';
-import { el, focusHeading } from './ui/dom';
-import { mountFinale } from './ui/finale';
-import { renderHud } from './ui/hud';
-import { mountIntro } from './ui/intro';
+import { decomposeRequest } from './api/client';
+import { chrome } from './game/chrome';
+import {
+  applyFree,
+  chooseStart,
+  continuePlay,
+  createGame,
+  openStarts,
+  pickEscalation,
+  replayGame,
+  revealBoss,
+  type GameState,
+} from './game/engine';
+import { visibleMeter } from './game/meter';
+import { scenario } from './game/scenario';
+import { renderFinale } from './ui/finale';
+import { renderIntro, renderStarts } from './ui/intro';
+import { renderMeter } from './ui/meter';
 import { createNav } from './ui/nav';
+import { renderPlay } from './ui/play';
+import { renderContacts } from './ui/contacts';
 import { renderStack } from './ui/stack';
 import { renderWorkflow } from './ui/workflow';
+import { el, focusHeading } from './ui/dom';
 
 type Page = 'game' | 'workflow' | 'stack' | 'contacts';
-
-interface Session {
-  phase: Phase;
-  request: string;
-  presetId: string | null;
-  clientName: string;
-  emoji: string;
-  urgency: string;
-  scenario: Scenario | null;
-  offline: boolean;
-  limited: boolean;
-  squashed: number[];
-  reasons: [boolean, boolean, boolean];
-  featuredId: string | null;
-}
-
-const TITLES: Record<Phase | Exclude<Page, 'game'>, string> = {
-  intro: 'Нужно было вчера — Михаил Маляренко',
-  attack: 'Входящие — Нужно было вчера',
-  build: 'Контур — Нужно было вчера',
-  boss: 'Смена требования — Нужно было вчера',
-  finale: 'Как это собрано — Нужно было вчера',
-  workflow: 'AI Workflow — Нужно было вчера',
-  stack: 'Стек — Нужно было вчера',
-  contacts: 'Контакты — Нужно было вчера',
-};
 
 const appNode = document.querySelector('#app');
 if (!(appNode instanceof HTMLElement)) throw new Error('Missing #app');
 const app = appNode;
 
-const session: Session = {
-  phase: 'intro',
-  request: '',
-  presetId: null,
-  clientName: '',
-  emoji: '',
-  urgency: '',
-  scenario: null,
-  offline: false,
-  limited: false,
-  squashed: [],
-  reasons: [false, false, false],
-  featuredId: null,
-};
-
+let game: GameState = createGame(randomSeed());
+let busy = false;
+let draft = '';
+let requestToken = 0;
 let teardown: (() => void) | null = null;
-let hudHost: HTMLElement | null = null;
 
-function paintHud(): void {
-  if (hudHost) renderHud(hudHost, session.reasons);
+function randomSeed(): number {
+  return Math.floor(Math.random() * 0x7fffffff) || 1;
 }
 
 function parsePage(): Page {
@@ -80,26 +52,36 @@ function render(): void {
   teardown?.();
   teardown = null;
   const page = parsePage();
-  document.title = page === 'game' ? TITLES[session.phase] : TITLES[page];
-  app.replaceChildren();
+  document.title =
+    page === 'workflow'
+      ? `${scenario.ai_workflow.tab_title} — Михаил Маляренко`
+      : page === 'stack'
+        ? 'Стек — Михаил Маляренко'
+        : page === 'contacts'
+          ? 'Контакты — Михаил Маляренко'
+          : `${scenario.intro.title} — Михаил Маляренко`;
 
-  const shell = el('div', { className: page === 'game' ? 'shell' : 'shell shell-text' });
+  app.replaceChildren();
+  const shell = el('div', { className: page === 'game' ? 'shell shell-wide' : 'shell shell-text' });
   const header = el('header', { className: 'top' });
   const brand = el('p', { className: 'brand' });
   brand.append(
     el('a', { className: 'brand-mark', text: 'Маляренко', attrs: { href: '#/' } }),
-    el('span', { className: 'brand-sub', text: 'нужно было вчера' }),
+    el('span', { className: 'brand-sub', text: 'невозможный заказчик' }),
   );
   const links = [
     { href: '#/', label: 'Игра', current: page === 'game' },
-    { href: '#/workflow', label: 'AI Workflow', current: page === 'workflow' },
+    { href: '#/workflow', label: scenario.ai_workflow.tab_title, current: page === 'workflow' },
     { href: '#/stack', label: 'Стек', current: page === 'stack' },
     { href: '#/contacts', label: 'Контакты', current: page === 'contacts' },
   ];
-  hudHost = el('div', { className: 'hud' });
-  renderHud(hudHost, session.reasons);
-  header.append(brand, createNav(links), hudHost);
-
+  header.append(brand, createNav(links));
+  if (game.screen === 'play' || game.screen === 'final') {
+    const meterHost = el('div', { className: 'hud' });
+    const shown = visibleMeter(game.meter, game.projectAlive, scenario.meter_labels);
+    renderMeter(meterHost, shown.value, shown.label);
+    header.append(meterHost);
+  }
   const main = el('main', { attrs: { id: 'main' } });
   shell.append(header, main);
   app.append(shell);
@@ -107,116 +89,72 @@ function render(): void {
   if (page === 'workflow') renderWorkflow(main);
   else if (page === 'stack') renderStack(main);
   else if (page === 'contacts') renderContacts(main);
-  else teardown = mountPhase(main);
+  else teardown = mountGame(main);
 
   focusHeading(main);
   window.scrollTo(0, 0);
 }
 
-function mountPhase(main: HTMLElement): () => void {
-  if (session.phase === 'intro') return mountIntro(main, () => setPhase('attack'));
-  if (session.phase === 'attack') {
-    return mountAttack(main, session.featuredId, (request, presetId, client) => begin(request, presetId, client));
+function mountGame(main: HTMLElement): () => void {
+  if (game.screen === 'intro') {
+    renderIntro(main, () => {
+      game = openStarts(game);
+      render();
+    });
+    return () => undefined;
   }
-  if (session.phase === 'build') {
-    return mountArchitecture(
-      main,
-      {
-        request: session.request,
-        presetId: session.presetId,
-        clientName: session.clientName,
-        emoji: session.emoji,
-        urgency: session.urgency,
-        scenario: session.scenario,
-        offline: session.offline,
-        limited: session.limited,
-        squashed: session.squashed,
-        reasonOpen: session.reasons[0],
-      },
-      {
-        onLoaded: (call: DecomposeCall) => {
-          session.scenario = call.data;
-          session.offline = call.offline;
-          session.limited = call.limited;
-        },
-        onSquash: (index) => {
-          if (!session.squashed.includes(index)) session.squashed.push(index);
-        },
-        onReason: () => {
-          session.reasons[0] = true;
-          paintHud();
-        },
-        onNext: () => setPhase('boss'),
-      },
-    );
+  if (game.screen === 'starts') {
+    renderStarts(main, (id) => {
+      game = chooseStart(game, id);
+      render();
+    });
+    return () => undefined;
   }
-  if (session.phase === 'boss' && session.scenario) {
-    return mountBoss(
-      main,
-      session.scenario,
-      session.clientName,
-      session.emoji,
-      session.reasons[1],
-      () => {
-        session.reasons[1] = true;
-        paintHud();
-      },
-      () => setPhase('finale'),
-    );
+  if (game.screen === 'final') {
+    return renderFinale(main, game, () => {
+      requestToken += 1;
+      busy = false;
+      draft = '';
+      game = replayGame(randomSeed());
+      render();
+    });
   }
-  if (session.phase === 'finale') {
-    return mountFinale(
-      main,
-      session.reasons[2],
-      () => {
-        session.reasons[2] = true;
-        paintHud();
-      },
-      replay,
-    );
-  }
-  session.phase = 'intro';
-  return mountIntro(main, () => setPhase('attack'));
+  return renderPlay(main, {
+    state: game,
+    busy,
+    draft,
+    onPick: (id) => {
+      game = pickEscalation(game, id);
+      draft = '';
+      render();
+    },
+    onDraft: (text) => {
+      draft = text;
+    },
+    onFree: (text) => {
+      void sendFree(text);
+    },
+    onContinue: () => {
+      game = continuePlay(game);
+      render();
+    },
+    onBoss: () => {
+      game = revealBoss(game);
+      render();
+    },
+  });
 }
 
-function setPhase(phase: Phase): void {
-  session.phase = phase;
-  if (parsePage() !== 'game') location.hash = '#/';
-  else render();
-}
-
-function begin(request: string, presetId: string | null, client: ClientCard): void {
-  session.phase = 'build';
-  session.request = request;
-  session.presetId = presetId;
-  session.clientName = client.name;
-  session.emoji = client.emoji;
-  session.urgency = client.urgency;
-  session.scenario = null;
-  session.offline = false;
-  session.limited = false;
-  session.squashed = [];
-  session.reasons = [false, false, false];
-  session.featuredId = null;
+async function sendFree(text: string): Promise<void> {
+  const token = ++requestToken;
+  busy = true;
+  draft = text;
   render();
-}
-
-function replay(): void {
-  const presets = listPresets();
-  const index = presets.findIndex((preset) => preset.id === session.presetId);
-  const next = presets[(index + 1 + presets.length) % presets.length];
-  session.phase = 'attack';
-  session.scenario = null;
-  session.squashed = [];
-  session.reasons = [false, false, false];
-  session.offline = false;
-  session.limited = false;
-  session.request = '';
-  session.presetId = null;
-  session.featuredId = next?.id ?? null;
-  session.clientName = '';
-  session.emoji = '';
-  session.urgency = '';
+  const call = await decomposeRequest(text);
+  if (token !== requestToken) return;
+  busy = false;
+  draft = '';
+  game = applyFree(game, call.data, text, call.offline, call.limited ? chrome.limited : null);
   render();
 }
 
