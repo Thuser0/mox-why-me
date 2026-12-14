@@ -4,9 +4,9 @@ import { el, focusHeading } from './dom';
 export function renderContacts(root: HTMLElement): void {
   root.replaceChildren();
   root.append(
-    el('p', { className: 'kicker', text: 'Написать' }),
+    el('p', { className: 'kicker', text: 'куда писать' }),
     el('h1', { text: 'Контакты' }),
-    el('p', { className: 'lead', text: 'Пишите в Telegram или на почту — отвечу.' }),
+    el('p', { className: 'lead', text: 'Telegram или почта. Отвечаю сам.' }),
   );
   const row = el('div', { className: 'contact-row' });
   for (const contact of contacts) {
@@ -15,7 +15,7 @@ export function renderContacts(root: HTMLElement): void {
       attrs.target = '_blank';
       attrs.rel = 'noopener noreferrer';
     }
-    const link = el('a', { className: 'btn btn-contact', attrs });
+    const link = el('a', { className: 'torn-card', attrs });
     link.append(el('span', { className: 'muted', text: contact.name }), el('strong', { text: contact.label }));
     row.append(link);
   }

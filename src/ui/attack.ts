@@ -1,5 +1,6 @@
 import { listPresets } from '../api/fallback';
 import type { ClientCard } from '../game/types';
+import { inkAvatar } from './avatar';
 import { button, el } from './dom';
 import { createConsole } from './console';
 import { makeBag, prefersReducedMotion } from './motion';
@@ -11,6 +12,8 @@ const SPOTS = [
   { side: 'right', top: '32%', rot: '-5deg', delay: '0.44s' },
   { side: 'left', top: '64%', rot: '2deg', delay: '0.58s' },
 ];
+
+const PAPERS = ['#ffe873', '#ffe873', '#ffd6e0', '#d7e6ff', '#fff3b0'];
 
 function heat(urgency: string): string {
   return urgency === 'вчера' || urgency === 'вся база' ? 'is-hot' : 'is-warm';
@@ -24,22 +27,25 @@ export function mountAttack(
   const bag = makeBag();
   const reduced = prefersReducedMotion();
   root.replaceChildren();
-  const { frame, body } = createConsole('ops://входящие');
+  const { frame, body } = createConsole('лист · входящие');
   body.append(
-    el('p', { className: 'kicker', text: 'входящий огонь' }),
-    el('h1', { text: 'Клиенты атакуют' }),
-    el('p', { className: 'lead', text: 'Выбери крик — или впиши свой. Давление растёт, пока ты молчишь.' }),
+    el('p', { className: 'kicker', text: 'пока молчишь' }),
+    el('h1', { text: 'Входящие' }),
+    el('p', {
+      className: 'lead',
+      text: 'Пять записок на доске. Возьми одну или напиши свою. Пока выбираешь, клиент дописывает.',
+    }),
   );
   if (featuredId) {
-    body.append(el('p', { className: 'featured-note', text: 'Следующий клиент уже в эфире — он подсвечен.' }));
+    body.append(el('p', { className: 'featured-note', text: 'Эту уже приклеили сверху. Можно взять её.' }));
   }
 
   const meter = el('div', {
     className: 'pressure',
-    attrs: { role: 'meter', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': '12', 'aria-label': 'Давление клиента' },
+    attrs: { role: 'meter', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': '12', 'aria-label': 'Давление в чате' },
   });
   const label = el('div', { className: 'pressure-label' });
-  label.append(el('span', { text: 'Давление клиента' }), el('strong', { className: 'pressure-value', text: '12' }));
+  label.append(el('span', { text: 'Давление в чате' }), el('strong', { className: 'pressure-value', text: '12' }));
   const track = el('div', { className: 'pressure-track' });
   const fill = el('div', { className: 'pressure-fill' });
   fill.style.width = '12%';
@@ -88,17 +94,17 @@ export function mountAttack(
     });
     bubble.style.top = spot.top;
     bubble.style.setProperty('--rot', spot.rot);
+    bubble.style.setProperty('--note', preset.id === featuredId ? '#d7e6ff' : (PAPERS[index] ?? '#ffe873'));
     bubble.style.animationDelay = reduced ? '0s' : spot.delay;
     const card = el('span', { className: 'bubble-card' });
     const top = el('span', { className: 'bubble-top' });
     top.append(
-      el('span', { className: 'avatar', text: preset.emoji, attrs: { 'aria-hidden': 'true' } }),
+      inkAvatar(preset.client, preset.emoji),
       el('span', { className: 'who', text: preset.client }),
       el('span', { className: `urgency ${heat(preset.urgency)}`, text: preset.urgency }),
     );
     card.append(top, el('span', { className: 'bubble-text', text: preset.request }));
-    if (preset.id === featuredId) card.append(el('span', { className: 'next-tag', text: 'следующий' }));
-    card.append(el('span', { className: 'ping', attrs: { 'aria-hidden': 'true' } }));
+    if (preset.id === featuredId) card.append(el('span', { className: 'next-tag', text: 'сверху' }));
     bubble.append(card);
     bubble.addEventListener('click', () => {
       accept(preset.request, preset.id, { name: preset.client, emoji: preset.emoji, urgency: preset.urgency }, bubble);
@@ -120,13 +126,17 @@ export function mountAttack(
       name: 'request',
       type: 'text',
       maxlength: '1000',
-      placeholder: 'Что орёт клиент?',
+      placeholder: 'Что написал клиент?',
       autocomplete: 'off',
       enterkeyhint: 'send',
       'aria-describedby': 'own-count',
     },
   });
-  const submit = el('button', { className: 'btn btn-own', text: 'Принять свой', attrs: { type: 'submit' } });
+  const submit = el('button', {
+    className: 'btn btn-own',
+    text: 'Принять',
+    attrs: { type: 'submit', 'aria-label': 'Принять свой запрос' },
+  });
   row.append(input, submit);
   const counter = el('p', { className: 'counter', text: '0/1000', attrs: { id: 'own-count' } });
   const error = el('p', { className: 'form-error', attrs: { role: 'alert' } });
@@ -140,11 +150,11 @@ export function mountAttack(
     const text = input.value.trim();
     if (!text) {
       error.hidden = false;
-      error.textContent = 'Напишите запрос — хотя бы одну фразу.';
+      error.textContent = 'Пусто. Нужна хотя бы одна фраза.';
       input.focus();
       return;
     }
-    accept(text, null, { name: 'Свой запрос', emoji: '⌨️', urgency: 'вручную' });
+    accept(text, null, { name: 'Свой запрос', emoji: '', urgency: 'вручную' });
   });
   form.append(fieldLabel, row, counter, error);
   body.append(form);

@@ -5,10 +5,7 @@ export function showBadge(index: number): () => void {
   const reason = REASONS[index];
   if (!reason) return () => undefined;
   const pop = el('div', { className: 'badge-pop', attrs: { role: 'status' } });
-  pop.append(
-    el('p', { className: 'kicker', text: reason.kicker }),
-    el('p', { className: 'badge-title', text: reason.title }),
-  );
+  pop.append(el('p', { className: 'kicker', text: reason.kicker }), el('p', { className: 'badge-title', text: reason.title }));
   document.body.append(pop);
   return () => pop.remove();
 }

@@ -12,10 +12,7 @@ export function renderHud(host: HTMLElement, reasons: readonly boolean[]): void 
     const on = reasons[index] === true;
     const item = el('li', { className: on ? 'is-on' : 'is-off' });
     item.title = reason.title;
-    item.append(
-      el('span', { className: 'hud-idx', text: String(index + 1).padStart(2, '0') }),
-      el('span', { className: 'hud-name', text: reason.short }),
-    );
+    item.append(el('span', { className: 'hud-mark', text: on ? reason.short : String(index + 1).padStart(2, '0') }));
     list.append(item);
   });
   host.append(list);

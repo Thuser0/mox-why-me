@@ -2,19 +2,21 @@ import { decomposeRequest, sourceChip } from '../api/client';
 import type { DecomposeCall } from '../api/types';
 import { layoutGraph, layoutModeFor, type LayoutMode, type LayoutResult } from '../game/layout';
 import type { Risk, Scenario } from '../game/types';
+import { inkAvatar } from './avatar';
 import { showBadge } from './badge';
 import { renderBars } from './bars';
 import { createConsole } from './console';
-import { button, el } from './dom';
+import { button, el, svgEl } from './dom';
 import { drawGraph, type DrawEdge, type DrawNode } from './graph';
 import { makeBag, prefersReducedMotion } from './motion';
+import { seedFrom, sketchArrowhead, sketchSegment } from './sketch';
 
 const LINES = [
-  '> принимаю запрос…',
-  '> разбираю требования…',
-  '> ищу интеграционные точки…',
-  '> отбрасываю лишнюю инфраструктуру…',
-  '> считаю срок честно…',
+  'запрос на столе',
+  'разбираю, что реально просят',
+  'где системы стыкуются',
+  'лишнее в контур не рисую',
+  'срок, который не стыдно назвать',
 ];
 
 export interface ArchSnapshot {
@@ -37,6 +39,56 @@ export interface ArchHandlers {
   onNext: () => void;
 }
 
+function bugMark(): SVGSVGElement {
+  const root = svgEl('svg', { viewBox: '0 0 48 48', class: 'bug-drawing' });
+  const pen = {
+    fill: 'none',
+    stroke: '#d6342c',
+    'stroke-width': '1.7',
+    'stroke-linecap': 'round',
+    'stroke-linejoin': 'round',
+  };
+  const add = (d: string) => root.append(svgEl('path', { d, ...pen }));
+  root.append(svgEl('ellipse', { cx: '24', cy: '28', rx: '7.5', ry: '10', ...pen }));
+  root.append(svgEl('circle', { cx: '24', cy: '15', r: '4.2', ...pen }));
+  add('M21 12 L16 7');
+  add('M27 12 L33 6');
+  add('M16 24 L7 19');
+  add('M16 28 L6 28');
+  add('M16 33 L8 38');
+  add('M32 24 L41 19');
+  add('M32 28 L42 29');
+  add('M32 33 L40 38');
+  add('M24 20 L24 36');
+  return root;
+}
+
+function bugCross(): SVGSVGElement {
+  const root = svgEl('svg', { viewBox: '0 0 48 48', class: 'bug-scribble' });
+  const pen = { fill: 'none', stroke: '#d6342c', 'stroke-width': '2.2', 'stroke-linecap': 'round' };
+  root.append(svgEl('path', { d: 'M7 14 C16 22 22 10 42 36', ...pen }));
+  root.append(svgEl('path', { d: 'M8 36 C18 24 28 40 41 12', ...pen }));
+  return root;
+}
+
+function marginArrow(seed: number): SVGSVGElement {
+  const root = svgEl('svg', { viewBox: '0 0 36 20', class: 'note-arrow', 'aria-hidden': 'true' });
+  const [first, second] = sketchSegment({ x: 2, y: 11 }, { x: 26, y: 8 }, seed, 0.7);
+  const wings = sketchArrowhead({ x: 27, y: 8 }, -0.12, seed + 3, 7);
+  for (const d of [first, second, ...wings]) {
+    root.append(
+      svgEl('path', {
+        d,
+        fill: 'none',
+        stroke: '#d6342c',
+        'stroke-width': '1.6',
+        'stroke-linecap': 'round',
+      }),
+    );
+  }
+  return root;
+}
+
 export function mountArchitecture(root: HTMLElement, snap: ArchSnapshot, handlers: ArchHandlers): () => void {
   const bag = makeBag();
   const reduced = prefersReducedMotion();
@@ -45,12 +97,10 @@ export function mountArchitecture(root: HTMLElement, snap: ArchSnapshot, handler
     alive = false;
   });
   root.replaceChildren();
-  const { frame, body } = createConsole('ops://контур');
-  body.append(
-    el('p', { className: 'kicker', text: `${snap.emoji} ${snap.clientName} · ${snap.urgency}` }),
-    el('h1', { text: 'Собираю контур' }),
-    el('blockquote', { className: 'request-quote', text: snap.request }),
-  );
+  const { frame, body } = createConsole('лист · контур');
+  const kicker = el('p', { className: 'kicker' });
+  kicker.append(inkAvatar(snap.clientName, snap.emoji), el('span', { text: `${snap.clientName} · ${snap.urgency}` }));
+  body.append(kicker, el('h1', { text: 'Контур' }), el('blockquote', { className: 'request-quote', text: snap.request }));
   const term = el('div', { className: 'term', attrs: { 'aria-live': 'polite' } });
   const chip = el('p', { className: 'chip' });
   chip.hidden = true;
@@ -60,7 +110,7 @@ export function mountArchitecture(root: HTMLElement, snap: ArchSnapshot, handler
   const bugLayer = el('div', { className: 'bug-layer' });
   graphWrap.append(bugLayer);
   const counter = el('p', { className: 'risk-count', text: 'Рисков закрыто 0/0' });
-  const hint = el('p', { className: 'hint', text: 'Жуки на схеме — риски. Тапни, чтобы закрыть.' });
+  const hint = el('p', { className: 'hint', text: 'Красная пометка — риск. Нажми, чтобы вычеркнуть.' });
   const log = el('ul', { className: 'risk-log' });
   const questions = el('section', { className: 'questions' });
   const barsHost = el('div', { className: 'bars-host' });
@@ -91,8 +141,10 @@ export function mountArchitecture(root: HTMLElement, snap: ArchSnapshot, handler
   };
 
   const pushRisk = (risk: Risk) => {
-    const item = el('li', { className: 'risk-item' });
-    item.append(el('strong', { text: risk.title }), el('p', { text: risk.mitigation }));
+    const item = el('li', { className: 'risk-note' });
+    const copy = el('div');
+    copy.append(el('strong', { text: risk.title }), el('p', { text: risk.mitigation }));
+    item.append(marginArrow(seedFrom(risk.title)), copy);
     log.append(item);
   };
 
@@ -127,7 +179,7 @@ export function mountArchitecture(root: HTMLElement, snap: ArchSnapshot, handler
         className: 'bug',
         attrs: { 'aria-label': `Закрыть риск: ${risk.title}`, 'data-index': String(index) },
       });
-      bug.append(el('span', { className: 'bug-body', text: '🐞', attrs: { 'aria-hidden': 'true' } }));
+      bug.append(bugMark(), bugCross());
       if (node && layout) {
         const left = ((node.x + node.w - 6) / layout.width) * 100;
         const top = ((node.y + 10 + (index % 2) * 12) / layout.height) * 100;
@@ -153,7 +205,7 @@ export function mountArchitecture(root: HTMLElement, snap: ArchSnapshot, handler
     pushRisk(risk);
     paintCount(scenario.risks.length);
     if (closed.size >= scenario.risks.length) {
-      hint.textContent = 'Контур собран. Риски закрыты до кода.';
+      hint.textContent = 'Риски вычеркнуты. Можно листать дальше.';
       celebrate();
     }
   };
@@ -189,14 +241,14 @@ export function mountArchitecture(root: HTMLElement, snap: ArchSnapshot, handler
     chip.hidden = false;
     chip.textContent = sourceChip(data.source, data.model, offline);
     chip.title = chip.textContent;
-    if (limited) pushLine('> лимит запросов, беру сценарий');
-    if (offline) pushLine('> сеть недоступна, оффлайн-сценарий');
-    pushLine('> схема готова');
+    if (limited) pushLine('лимит запросов — беру заготовку');
+    if (offline) pushLine('сети нет — работаю по заготовке');
+    pushLine('схема на доске');
     summary.hidden = false;
     summary.textContent = data.summary;
     paintGraph();
-    const questionsTitle = el('h2', { text: 'Вопросы клиенту' });
-    const list = el('ol', { className: 'q-list' });
+    const questionsTitle = el('h2', { text: 'Что спросить у клиента' });
+    const list = el('ul', { className: 'q-list' });
     for (const question of data.questions) list.append(el('li', { text: question }));
     questions.append(questionsTitle, list);
     for (const index of closed) {
@@ -204,7 +256,7 @@ export function mountArchitecture(root: HTMLElement, snap: ArchSnapshot, handler
       if (risk) pushRisk(risk);
     }
     paintCount(data.risks.length);
-    if (closed.size >= data.risks.length) hint.textContent = 'Контур собран. Риски закрыты до кода.';
+    if (closed.size >= data.risks.length) hint.textContent = 'Риски вычеркнуты. Можно листать дальше.';
     const stopBars = renderBars(barsHost, data.estimate);
     bag.add(stopBars);
     next.hidden = false;

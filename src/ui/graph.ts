@@ -1,5 +1,14 @@
 import type { LayoutMode, PlacedNode } from '../game/layout';
 import type { ArchEdge, NodeType } from '../game/types';
+import {
+  seedFrom,
+  sketchArrowhead,
+  sketchCubic,
+  sketchNode,
+  sketchScribble,
+  type MarkerShape,
+  type Pt,
+} from './sketch';
 
 export type DrawStatus = 'enter' | 'same' | 'added' | 'removed';
 
@@ -11,15 +20,10 @@ export interface DrawEdge extends ArchEdge {
   status: DrawStatus;
 }
 
-const PALETTE: Record<NodeType, string> = {
-  source: '#7ee7ff',
-  integration: '#ffc14a',
-  queue: '#d2a6ff',
-  storage: '#8eb6ff',
-  llm: '#3dff9a',
-  target: '#ff8bd2',
-  ui: '#ffb086',
-};
+const INK = '#1d1d1f';
+const BLUE = '#1f5fbf';
+const RED = '#d6342c';
+const GREEN = '#217a45';
 
 const TYPE_LABEL: Record<NodeType, string> = {
   source: 'источник',
@@ -36,58 +40,46 @@ const XLINK = 'http://www.w3.org/1999/xlink';
 
 let seq = 0;
 
-function svgRaw(tag: string, attrs: Record<string, string> = {}): SVGElement {
-  const node = document.createElementNS(SVG, tag);
-  for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
-  return node;
-}
-
 function svg<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string> = {}): SVGElementTagNameMap[K] {
   const node = document.createElementNS(SVG, tag);
   for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
   return node;
 }
 
-function icon(type: NodeType, color: string): SVGElement {
-  const g = svg('g', {
-    fill: 'none',
-    stroke: color,
-    'stroke-width': '1.6',
-    'stroke-linecap': 'round',
-    'stroke-linejoin': 'round',
-  });
-  const add = (tag: keyof SVGElementTagNameMap, attrs: Record<string, string>) => g.append(svg(tag, attrs));
-  if (type === 'source') {
-    add('circle', { cx: '8', cy: '8', r: '5' });
-    add('circle', { cx: '8', cy: '8', r: '1.4', fill: color, stroke: 'none' });
-  } else if (type === 'integration') {
-    add('path', { d: 'M8 2 L14 8 L8 14 L2 8 Z' });
-  } else if (type === 'queue') {
-    add('path', { d: 'M2 4 H14 M2 8 H14 M2 12 H10' });
-  } else if (type === 'storage') {
-    add('ellipse', { cx: '8', cy: '4', rx: '6', ry: '2.2' });
-    add('path', { d: 'M2 4 V12 C2 13.2 4.7 14.2 8 14.2 C11.3 14.2 14 13.2 14 12 V4' });
-  } else if (type === 'llm') {
-    add('circle', { cx: '8', cy: '8', r: '2.2', fill: color, stroke: 'none' });
-    add('path', { d: 'M8 1.5 V4 M8 12 V14.5 M1.5 8 H4 M12 8 H14.5 M3.2 3.2 L4.8 4.8 M11.2 11.2 L12.8 12.8 M12.8 3.2 L11.2 4.8 M4.8 11.2 L3.2 12.8' });
-  } else if (type === 'target') {
-    add('circle', { cx: '8', cy: '8', r: '5.5' });
-    add('circle', { cx: '8', cy: '8', r: '2' });
-  } else {
-    add('rect', { x: '2', y: '3', width: '12', height: '8', rx: '2' });
-    add('path', { d: 'M5 11 L4 14 L8 11' });
-  }
-  return g;
+function markerShape(type: NodeType): MarkerShape {
+  if (type === 'storage') return 'cylinder';
+  if (type === 'queue') return 'pill';
+  if (type === 'llm') return 'cloud';
+  if (type === 'ui') return 'screen';
+  return 'box';
 }
 
-function curve(from: PlacedNode, to: PlacedNode, mode: LayoutMode): string {
+function nodeInk(node: DrawNode): string {
+  if (node.status === 'removed') return RED;
+  if (node.status === 'added') return node.type === 'llm' || node.type === 'integration' ? BLUE : GREEN;
+  if (node.type === 'llm' || node.type === 'integration') return BLUE;
+  return INK;
+}
+
+function edgeInk(status: DrawStatus): string {
+  if (status === 'removed') return RED;
+  if (status === 'added') return BLUE;
+  return INK;
+}
+
+function curvePoints(from: PlacedNode, to: PlacedNode, mode: LayoutMode): [Pt, Pt, Pt, Pt] {
   if (mode === 'mobile') {
     const x1 = from.x + from.w / 2;
     const y1 = from.y + from.h;
     const x2 = to.x + to.w / 2;
     const y2 = to.y;
     const bend = Math.max(18, Math.abs(y2 - y1) / 2);
-    return `M ${x1} ${y1} C ${x1} ${y1 + bend}, ${x2} ${y2 - bend}, ${x2} ${y2}`;
+    return [
+      { x: x1, y: y1 },
+      { x: x1, y: y1 + bend },
+      { x: x2, y: y2 - bend },
+      { x: x2, y: y2 },
+    ];
   }
   const x1 = from.x + from.w;
   const y1 = from.y + from.h / 2;
@@ -95,7 +87,28 @@ function curve(from: PlacedNode, to: PlacedNode, mode: LayoutMode): string {
   const y2 = to.y + to.h / 2;
   const bend = Math.max(24, Math.abs(x2 - x1) / 2);
   const dir = x2 >= x1 ? 1 : -1;
-  return `M ${x1} ${y1} C ${x1 + bend * dir} ${y1}, ${x2 - bend * dir} ${y2}, ${x2} ${y2}`;
+  return [
+    { x: x1, y: y1 },
+    { x: x1 + bend * dir, y: y1 },
+    { x: x2 - bend * dir, y: y2 },
+    { x: x2, y: y2 },
+  ];
+}
+
+function smoothCubic(points: [Pt, Pt, Pt, Pt]): string {
+  const [p0, p1, p2, p3] = points;
+  return `M ${p0.x} ${p0.y} C ${p1.x} ${p1.y}, ${p2.x} ${p2.y}, ${p3.x} ${p3.y}`;
+}
+
+function pen(d: string, color: string, width: string, fill: string): SVGPathElement {
+  return svg('path', {
+    d,
+    fill,
+    stroke: color,
+    'stroke-width': width,
+    'stroke-linecap': 'round',
+    'stroke-linejoin': 'round',
+  });
 }
 
 export function drawGraph(
@@ -116,48 +129,50 @@ export function drawGraph(
     'aria-label': label,
   });
   root.classList.add('graph');
-  const defs = svg('defs');
-  const marker = svg('marker', {
-    id: `${uid}-arrow`,
-    viewBox: '0 0 8 8',
-    refX: '7',
-    refY: '4',
-    markerWidth: '7',
-    markerHeight: '7',
-    orient: 'auto-start-reverse',
-  });
-  marker.append(svg('path', { d: 'M0 0 L8 4 L0 8 Z', fill: '#3dff9a' }));
-  defs.append(marker);
-  root.append(defs);
-
   const byId = new Map(placed.map((node) => [node.id, node]));
   const animated: SVGPathElement[] = [];
+
   edges.forEach((edge, index) => {
     const from = byId.get(edge.from);
     const to = byId.get(edge.to);
     if (!from || !to) return;
-    const id = `${uid}-e${index}`;
-    const path = svg('path', {
-      id,
-      d: curve(from, to, mode),
-      fill: 'none',
-      stroke: edge.status === 'removed' ? '#ff4d4d' : '#3dff9a',
-      'stroke-width': '2',
-      'marker-end': `url(#${uid}-arrow)`,
+    const points = curvePoints(from, to, mode);
+    const color = edgeInk(edge.status);
+    const drawIn = !reduced && (edge.status === 'enter' || edge.status === 'added');
+    const [first, second] = sketchCubic(points[0], points[1], points[2], points[3], seedFrom(`${edge.from}>${edge.to}`), 1.5);
+    [first, second].forEach((d, pass) => {
+      const path = pen(d, color, pass === 0 ? '2.1' : '1.25', 'none');
+      path.classList.add('edge', `is-${edge.status}`);
+      if (pass === 0 && edge.label) {
+        const title = svg('title');
+        title.textContent = edge.label;
+        path.append(title);
+      }
+      if (drawIn) {
+        path.dataset.delay = String(index * 50);
+        animated.push(path);
+      }
+      root.append(path);
     });
-    path.classList.add('edge', `is-${edge.status}`);
-    if (edge.label) {
-      const title = svg('title');
-      title.textContent = edge.label;
-      path.append(title);
+    const angle = Math.atan2(points[3].y - points[2].y, points[3].x - points[2].x);
+    for (const d of sketchArrowhead(points[3], angle, seedFrom(`a-${edge.from}-${edge.to}`), 9)) {
+      const path = pen(d, color, '1.7', 'none');
+      if (drawIn) {
+        path.dataset.delay = String(160 + index * 50);
+        animated.push(path);
+      }
+      root.append(path);
     }
-    root.append(path);
-    if (!reduced && (edge.status === 'enter' || edge.status === 'added')) animated.push(path);
     if (!reduced && edge.status !== 'removed') {
-      const packet = svg('circle', { r: '3.2', fill: '#b8ffd8' });
-      const motion = svgRaw('animateMotion', { dur: '2.8s', repeatCount: 'indefinite' });
-      motion.setAttribute('begin', `${0.7 + index * 0.18}s`);
-      const mpath = svgRaw('mpath');
+      const id = `${uid}-e${index}`;
+      const guide = svg('path', { id, d: smoothCubic(points), fill: 'none', stroke: 'none' });
+      root.append(guide);
+      const packet = svg('circle', { r: '2.1', fill: color, opacity: '0.62' });
+      const motion = document.createElementNS(SVG, 'animateMotion');
+      motion.setAttribute('dur', '3.6s');
+      motion.setAttribute('repeatCount', 'indefinite');
+      motion.setAttribute('begin', `${0.45 + index * 0.22}s`);
+      const mpath = document.createElementNS(SVG, 'mpath');
       mpath.setAttribute('href', `#${id}`);
       mpath.setAttributeNS(XLINK, 'href', `#${id}`);
       motion.append(mpath);
@@ -167,44 +182,67 @@ export function drawGraph(
   });
 
   placed.forEach((node, index) => {
-    const color = PALETTE[node.type];
-    const outer = svg('g', { transform: `translate(${node.x} ${node.y})`, class: `status-${node.status}` });
-    const inner = svg('g', { class: 'node-pop' });
-    inner.style.animationDelay = `${index * 0.08}s`;
+    const color = nodeInk(node);
+    const group = svg('g', { transform: `translate(${node.x} ${node.y})`, class: `status-${node.status}` });
     const title = svg('title');
     title.textContent = `${node.label}, ${TYPE_LABEL[node.type]}`;
-    const rect = svg('rect', {
-      width: String(node.w),
-      height: String(node.h),
-      rx: '14',
-      fill: '#0c1210',
-      stroke: color,
-      'stroke-width': '1.6',
+    group.append(title);
+    const drawIn = !reduced && (node.status === 'enter' || node.status === 'added');
+    const drawing = sketchNode(
+      markerShape(node.type),
+      3,
+      3,
+      node.w - 6,
+      node.h - 6,
+      seedFrom(`${node.id}:${node.status}`),
+      1.15,
+    );
+    drawing.strokes.forEach((pair) => {
+      pair.forEach((d, pass) => {
+        const path = pen(d, color, pass === 0 ? '1.9' : '1.15', 'none');
+        if (pass === 1) path.setAttribute('stroke-opacity', '0.72');
+        if (drawIn) {
+          path.dataset.delay = String(index * 70);
+          animated.push(path);
+        }
+        group.append(path);
+      });
     });
-    rect.style.filter = `drop-shadow(0 0 6px ${color})`;
-    const glyph = icon(node.type, color);
-    glyph.setAttribute('transform', 'translate(12 12)');
-    const caption = svg('text', {
-      x: String(node.w - 12),
-      y: '24',
-      'text-anchor': 'end',
-      fill: color,
-    });
-    caption.classList.add('node-type');
-    caption.textContent = TYPE_LABEL[node.type];
+
     const foreign = svg('foreignObject', {
-      x: '10',
-      y: '34',
-      width: String(node.w - 20),
-      height: String(node.h - 42),
+      x: '8',
+      y: '8',
+      width: String(Math.max(12, node.w - 16)),
+      height: String(Math.max(12, node.h - 16)),
     });
-    const labelNode = document.createElementNS('http://www.w3.org/1999/xhtml', 'div');
-    labelNode.setAttribute('class', 'node-label');
-    labelNode.textContent = node.label;
-    foreign.append(labelNode);
-    inner.append(title, rect, glyph, caption, foreign);
-    outer.append(inner);
-    root.append(outer);
+    foreign.setAttribute('pointer-events', 'none');
+    const copy = document.createElementNS('http://www.w3.org/1999/xhtml', 'div');
+    copy.setAttribute('class', `node-copy ${drawIn ? 'is-writing' : 'is-inked'}`);
+    if (drawIn) copy.style.setProperty('--label-delay', `${0.58 + index * 0.07}s`);
+    copy.style.color = color;
+    const typeEl = document.createElement('span');
+    typeEl.className = 'node-type';
+    typeEl.textContent = TYPE_LABEL[node.type];
+    const nameEl = document.createElement('span');
+    nameEl.className = 'node-name';
+    nameEl.textContent = node.label;
+    copy.append(typeEl, nameEl);
+    foreign.append(copy);
+    group.append(foreign);
+
+    if (node.status === 'removed') {
+      for (const pair of sketchScribble(6, 8, node.w - 12, node.h - 16, seedFrom(`x-${node.id}`))) {
+        for (const d of pair) {
+          const path = pen(d, RED, '1.8', 'none');
+          if (!reduced) {
+            path.dataset.delay = String(200 + index * 40);
+            animated.push(path);
+          }
+          group.append(path);
+        }
+      }
+    }
+    root.append(group);
   });
 
   host.append(root);
@@ -221,7 +259,8 @@ export function drawGraph(
       requestAnimationFrame(() => {
         if (dead) return;
         for (const path of animated) {
-          path.style.transition = 'stroke-dashoffset 0.85s ease';
+          const delay = path.dataset.delay ?? '0';
+          path.style.transition = `stroke-dashoffset 0.72s ease ${delay}ms`;
           path.style.strokeDashoffset = '0';
         }
       });

@@ -26,6 +26,19 @@ export function button(
   });
 }
 
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+export function svgEl<K extends keyof SVGElementTagNameMap>(
+  tag: K,
+  attrs?: Record<string, string>,
+): SVGElementTagNameMap[K] {
+  const node = document.createElementNS(SVG_NS, tag);
+  if (attrs) {
+    for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
+  }
+  return node;
+}
+
 export function focusHeading(scope: ParentNode): void {
   const heading = scope.querySelector('h1');
   if (heading instanceof HTMLElement) {

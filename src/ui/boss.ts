@@ -1,6 +1,7 @@
 import { applyScenarioChange, estimateDelta, markDiff } from '../game/diff';
 import { layoutGraph, layoutModeFor } from '../game/layout';
 import type { Scenario } from '../game/types';
+import { inkAvatar } from './avatar';
 import { showBadge, showToast } from './badge';
 import { renderBars } from './bars';
 import { createConsole } from './console';
@@ -20,15 +21,12 @@ export function mountBoss(
   const bag = makeBag();
   const reduced = prefersReducedMotion();
   root.replaceChildren();
-  const { frame, body } = createConsole('ops://alert');
-  frame.classList.add('is-shake', 'is-alert');
-  const banner = el('p', { className: 'alert-banner', text: 'СМЕНА ТРЕБОВАНИЯ' });
-  body.append(
-    banner,
-    el('p', { className: 'kicker', text: `${emoji} ${clientName}` }),
-    el('h1', { text: 'Смена требования' }),
-    el('blockquote', { className: 'client-yell', text: scenario.change_request }),
-  );
+  const { frame, body } = createConsole('лист · правка');
+  frame.classList.add('is-revision');
+  const banner = el('p', { className: 'alert-banner', text: 'новая записка' });
+  const kicker = el('p', { className: 'kicker' });
+  kicker.append(inkAvatar(clientName, emoji), el('span', { text: clientName }));
+  body.append(banner, kicker, el('h1', { text: 'Смена требования' }), el('blockquote', { className: 'client-yell', text: scenario.change_request }));
 
   const applied = applyScenarioChange(scenario);
   const marked = markDiff(scenario.nodes, applied.nodes, scenario.edges, applied.edges);
@@ -71,7 +69,7 @@ export function mountBoss(
   bag.add(stopBars);
 
   const card = el('section', { className: 'reply-card' });
-  card.append(el('h2', { text: 'Честный ответ клиенту' }));
+  card.append(el('h2', { text: 'Черновик ответа' }));
   const typed = el('p', { className: 'typed' });
   card.append(typed);
   const actions = el('div', { className: 'actions' });
@@ -79,13 +77,16 @@ export function mountBoss(
     className: 'btn btn-honest',
     attrs: { 'aria-label': 'Отправить честный ответ клиенту' },
   });
+  const fakeSlot = el('div', { className: 'fake-slot' });
   const fake = button('Сделаем за вечер', {
     className: 'btn btn-fake',
     attrs: { 'aria-label': 'Пошутить и пообещать сделать за вечер' },
   });
+  const aside = el('p', { className: 'margin-note', text: 'Вечер кончится раньше, чем доступы.' });
+  fakeSlot.append(fake, aside);
   honest.hidden = true;
   fake.hidden = true;
-  actions.append(honest, fake);
+  actions.append(honest, fakeSlot);
   card.append(actions);
   body.append(card);
 
@@ -111,9 +112,10 @@ export function mountBoss(
     bag.add(() => window.clearTimeout(hop));
   });
   fake.addEventListener('click', () => {
-    fake.classList.add('is-flee');
+    fake.classList.add('is-crossed');
+    fakeSlot.classList.add('is-crossed');
     fake.disabled = true;
-    const remove = showToast('Через неделю: прод упал. Шутка — так он не делает.');
+    const remove = showToast('Так он не пишет. Потом это обычно всплывает в логах.');
     bag.add(remove);
   });
 
