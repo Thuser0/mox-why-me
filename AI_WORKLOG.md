@@ -154,3 +154,7 @@ Small review fixes in this repo (read only the files you need: src/scenario/engi
 3) On the game screen the stage title is shown twice (kicker 'Этап N из 5 · Title' and the h1 'Title'). Keep kicker as 'Этап N из 5' only.
 ```
 </details>
+
+## 15:59–16:05 — Контакты и публикация
+
+Михаил прислал реальные контакты и одобрил публичный репозиторий. Заглушки `@TODO` / `TODO` на экране «Контакты» заменены на кликабельные ссылки Telegram (https://t.me/thetheserthuserwar) и email (mailto). Правка сделана без Cursor Agent: короткий точечный edit ассистентом-архитектором, затем `npm run build`, Vitest и pytest. Публикация: создать `Thuser0/mox-why-me` через уже авторизованный `gh` на ПК Михаила и запушить ветку main/master.
