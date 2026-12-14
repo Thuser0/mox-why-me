@@ -132,6 +132,21 @@ h1:focus {
   font-weight: 700;
 }
 
+@media (max-width: 480px) {
+  .nav {
+    flex-wrap: wrap;
+    overflow-x: visible;
+    gap: 4px;
+    padding: 4px 0 8px;
+  }
+
+  .nav a {
+    padding: 0 10px;
+    min-height: 40px;
+    font-size: 0.9rem;
+  }
+}
+
 main {
   padding-top: 20px;
 }

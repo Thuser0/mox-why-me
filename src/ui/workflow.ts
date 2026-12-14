@@ -8,7 +8,7 @@ export function renderWorkflow(root: HTMLElement): void {
     el('h1', { text: 'AI Workflow' }),
     el('p', {
       className: 'lead',
-      text: 'Каркас разделов уже стоит. Факты, промпты и цифры появятся здесь, когда лог будет собран.',
+      text: 'Реальный процесс сборки этого сайта: кто что делал, какие модели, где AI ошибался и сколько ушло времени.',
     }),
   );
   const stack = el('div', { className: 'stack' });

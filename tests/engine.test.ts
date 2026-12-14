@@ -12,8 +12,9 @@ function play(scenarioId: string, choices: readonly string[]): GameState {
 }
 
 function atEnd(flags: string[], meters: Partial<Meters> = {}): GameState {
+  const base = createGame('telegram-bot', 1);
   return {
-    scenarioId: 'telegram-bot',
+    ...base,
     stageIndex: 5,
     flags: [...flags],
     history: [],
@@ -28,6 +29,38 @@ function atEnd(flags: string[], meters: Partial<Meters> = {}): GameState {
 }
 
 describe('движок симулятора', () => {
+  it('перемешивает порядок вариантов по seed и не всегда ставит «хороший» ход первым', () => {
+    const seededA = createGame('telegram-bot', 42_424);
+    const seededB = createGame('telegram-bot', 42_424);
+    expect(seededA.choiceOrder).toEqual(seededB.choiceOrder);
+    expect(seededA.seed).toBe(42_424);
+
+    for (const scenario of scenarios) {
+      const state = createGame(scenario.id, 7_777);
+      scenario.stages.forEach((stage, stageIndex) => {
+        const ids = stage.choices.map((choice) => choice.id);
+        const order = state.choiceOrder[stageIndex];
+        expect(order).toHaveLength(3);
+        expect([...order!].sort()).toEqual([...ids].sort());
+      });
+    }
+
+    let goodAlwaysFirst = true;
+    for (let seed = 1; seed <= 50; seed++) {
+      const state = createGame('telegram-bot', seed);
+      for (let stageIndex = 0; stageIndex < GOOD.length; stageIndex++) {
+        if (state.choiceOrder[stageIndex]![0] !== GOOD[stageIndex]) {
+          goodAlwaysFirst = false;
+        }
+      }
+    }
+    expect(goodAlwaysFirst).toBe(false);
+
+    const carried = choose(createGame('telegram-bot', 99), 'skip_tz');
+    expect(carried.seed).toBe(99);
+    expect(carried.choiceOrder).toEqual(createGame('telegram-bot', 99).choiceOrder);
+  });
+
   it('держит три сценария по пять этапов и три хода', () => {
     expect(scenarios.map((scenario) => scenario.id)).toEqual(['telegram-bot', 'onec-crm', 'voice-agent']);
     const choiceIds = scenarios[0]?.stages.map((stage) => stage.choices.map((choice) => choice.id));

@@ -54,6 +54,9 @@ export interface GameState {
   flags: string[];
   history: HistoryEntry[];
   lastReply: string | null;
+  seed: number;
+  /** Per stage: choice ids in display order for this playthrough. */
+  choiceOrder: string[][];
 }
 
 export interface Reason {

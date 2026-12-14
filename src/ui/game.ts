@@ -13,7 +13,7 @@ export function renderGame(root: HTMLElement, state: GameState, onChoose: (choic
   const request = el('blockquote', { className: 'request', text: scenario.clientRequest });
   const progress = el('p', {
     className: 'kicker',
-    text: `Этап ${state.stageIndex + 1} из ${scenario.stages.length} · ${stage.title}`,
+    text: `Этап ${state.stageIndex + 1} из ${scenario.stages.length}`,
   });
   const title = el('h1', { text: stage.title });
   const who = el('p', { className: 'kicker quiet', text: 'Техлид' });
@@ -25,7 +25,12 @@ export function renderGame(root: HTMLElement, state: GameState, onChoose: (choic
   if (state.lastReply) reply.textContent = state.lastReply;
 
   const group = el('div', { className: 'stack', attrs: { role: 'group', 'aria-label': 'Варианты хода' } });
-  stage.choices.forEach((choice, index) => {
+  const choicesById = new Map(stage.choices.map((choice) => [choice.id, choice]));
+  const displayOrder =
+    state.choiceOrder[state.stageIndex] ?? stage.choices.map((choice) => choice.id);
+  displayOrder.forEach((choiceId, index) => {
+    const choice = choicesById.get(choiceId);
+    if (!choice) return;
     const button = el('button', { className: 'choice', attrs: { type: 'button' } });
     const mark = el('span', {
       className: 'choice-index',
