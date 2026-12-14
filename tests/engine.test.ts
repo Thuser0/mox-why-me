@@ -118,8 +118,8 @@ describe('свободный ввод и сборка', () => {
   it('подставляет живые контакты и токены сборки', () => {
     expect(fillContacts('пишите: {{CONTACTS}}')).not.toContain('{{CONTACTS}}');
     expect(BUILD_ACTOR).toBe('Cursor agent, grok-4.7-high');
-    expect(BUILD_DURATION).toBe('__BUILD_DURATION__');
-    expect(BUILD_TESTS).toBe('__BUILD_TESTS__');
+    expect(BUILD_DURATION).not.toContain('__BUILD');
+    expect(BUILD_TESTS).not.toContain('__BUILD');
     const body = workflowSections.map((section) => `${section.title}\n${section.body}`).join('\n');
     expect(body).toContain(BUILD_DURATION);
     expect(body).toContain(BUILD_TESTS);
@@ -128,7 +128,7 @@ describe('свободный ввод и сборка', () => {
     expect(body).not.toMatch(/\[[^\]\n]{6,}\]/);
     expect(hasDeliveryEstimate(body)).toBe(false);
     const log = worklogRaw;
-    expect(log).toContain('__BUILD_DURATION__');
-    expect(log).toContain('__BUILD_TESTS__');
+    expect(log).not.toContain('__BUILD');
+    expect(log).toContain('Невозможный заказчик');
   });
 });

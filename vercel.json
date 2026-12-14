@@ -4,7 +4,7 @@
   "functions": {
     "api/decompose.py": {
       "maxDuration": 60,
-      "includeFiles": "api/_lib/scenarios.json"
+      "includeFiles": "data/scenario.json"
     }
   }
 }

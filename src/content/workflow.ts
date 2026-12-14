@@ -43,7 +43,7 @@ export const workflowSections: readonly WorkflowSection[] = [
   {
     id: 'checks',
     title: 'Как проверялось',
-    body: `По AI_WORKLOG.md прошлая версия проверялась командами npm run build, Vitest и pytest, плюс прогон в Playwright на 1366px и 390px. Эта сборка проверяется так: npm run build, npm test, python -m pytest. Dev-сервер по заданию не запускался, поэтому браузерный прогон в этой сессии не делался. Итог тестов этой сборки: ${BUILD_TESTS}.`,
+    body: `По AI_WORKLOG.md прошлая версия проверялась командами npm run build, Vitest и pytest, плюс прогон в Playwright на 1366px и 390px. Эта сборка проверена так: npm run build, npm test, python -m pytest, после деплоя — один запрос к /api/decompose и скриншоты в headless Chromium на 1366px и 390px. Локальный dev-сервер не запускался. Итог тестов этой сборки: ${BUILD_TESTS}.`,
   },
   {
     id: 'mistakes',
