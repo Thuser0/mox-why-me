@@ -1,8 +1,0 @@
-README.md
-pyproject.toml
-src/mox_why_me.egg-info/PKG-INFO
-src/mox_why_me.egg-info/SOURCES.txt
-src/mox_why_me.egg-info/dependency_links.txt
-src/mox_why_me.egg-info/requires.txt
-src/mox_why_me.egg-info/top_level.txt
-tests/test_decompose.py
