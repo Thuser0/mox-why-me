@@ -1,3 +1,9 @@
+[project]
+name = "mox-why-me"
+version = "1.0.0"
+requires-python = ">=3.11"
+dependencies = ["httpx==0.28.1"]
+
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]

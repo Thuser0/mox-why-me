@@ -158,3 +158,7 @@ Small review fixes in this repo (read only the files you need: src/scenario/engi
 ## 15:59–16:05 — Контакты и публикация
 
 Михаил прислал реальные контакты и одобрил публичный репозиторий. Заглушки `@TODO` / `TODO` на экране «Контакты» заменены на кликабельные ссылки Telegram (https://t.me/thetheserthuserwar) и email (mailto). Правка сделана без Cursor Agent: короткий точечный edit ассистентом-архитектором, затем `npm run build`, Vitest и pytest. Публикация: создать `Thuser0/mox-why-me` через уже авторизованный `gh` на ПК Михаила и запушить ветку main/master.
+
+## 16:05–16:10 — деплой на Vercel (CLI), фикс зависимостей httpx в pyproject.toml
+
+Сделано ассистентом-архитектором (Grok Bot), не Cursor Agent. Приложение задеплоено на Vercel из отдельной копии через CLI, без интеграции с GitHub: https://mox-why-me.vercel.app. На первом деплое `/api/decompose` отвечал 500: Vercel ставит Python-зависимости из `pyproject.toml`, а `httpx` был указан только в `requirements.txt`. Исправлено добавлением блока `[project]` с `dependencies = ["httpx==0.28.1"]` в `pyproject.toml`; та же правка перенесена в этот репозиторий. В README добавлена ссылка на живую версию.
