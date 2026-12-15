@@ -7,10 +7,20 @@ export function appendRichText(parent: HTMLElement, text: string): void {
   let cursor = 0;
   for (const match of text.matchAll(pattern)) {
     const found = match[0];
-    const index = match.index ?? 0;
+    let index = match.index ?? 0;
+    if (index < cursor) continue;
+    let end = index + found.length;
+    let label = found;
+    const open = /\(\s*$/.exec(text.slice(cursor, index));
+    const close = /^\s*\)/.exec(text.slice(end));
+    if (open && close) {
+      index -= open[0].length;
+      end += close[0].length;
+      label = `(${found})`;
+    }
     if (index > cursor) parent.append(document.createTextNode(text.slice(cursor, index)));
-    parent.append(ndaButton(found));
-    cursor = index + found.length;
+    parent.append(ndaButton(label));
+    cursor = end;
   }
   if (cursor < text.length) parent.append(document.createTextNode(text.slice(cursor)));
 }

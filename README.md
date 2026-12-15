@@ -26,7 +26,7 @@
 
 Ответ: `source` (`llm` или `fallback`), `model`, `client_reaction`, `solution`, `proof` (`type`, `project`, `text`), `risks`, `nodes_add`, `edges_add`, `impossibility_delta`.
 
-Модель отвечает JSON на русском. Если ответ не разобрался, не на русском или сервис ответил ошибкой, пробуется запасная модель, затем заготовка. Сначала текст сверяется с ключевыми словами карточек сценария.
+Модель отвечает JSON на русском. Цепочка: основная `meta/muse-ember-1.1:free`, запасная `nvidia/nemotron-3.5-super-vl:free`, затем модели из `OPENROUTER_MODELS`. Если переменная не задана, дальше идут `z-ai/glm-5.3:free`, `google/gemma-4-31b-it:free`, `google/gemma-4-26b-a4b-it:free`. Ошибка, битый JSON или ответ не на русском — переход к следующей модели. Заготовка берётся, только когда не ответила ни одна. `openrouter/free` не вызывается. Один вызов ограничен по времени, чтобы медленная модель не забрала весь лимит функции. Сначала текст сверяется с ключевыми словами карточек сценария.
 
 ## Переменные
 
@@ -35,6 +35,7 @@
 - `OPENROUTER_API_KEY` — ключ, только на сервере
 - `OPENROUTER_MODEL` — по умолчанию `meta/muse-ember-1.1:free`
 - `OPENROUTER_FALLBACK_MODEL` — по умолчанию `nvidia/nemotron-3.5-super-vl:free`
+- `OPENROUTER_MODELS` — дополнительные модели через запятую. Если переменная не задана, берутся `z-ai/glm-5.3:free`, `google/gemma-4-31b-it:free`, `google/gemma-4-26b-a4b-it:free`
 - `APP_URL` — необязательный `HTTP-Referer`
 
 ## Структура

@@ -16,8 +16,14 @@ import httpx
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 DEFAULT_MODEL = "meta/muse-ember-1.1:free"
 FALLBACK_MODEL = "nvidia/nemotron-3.5-super-vl:free"
-CALL_TIMEOUT = 25.0
-TOTAL_BUDGET = 52.0
+EXTRA_MODELS = [
+    "z-ai/glm-5.3:free",
+    "google/gemma-4-31b-it:free",
+    "google/gemma-4-26b-a4b-it:free",
+]
+CALL_TIMEOUT = 20.0
+TOTAL_BUDGET = 54.0
+_BLOCKED_MODEL = "openrouter/free"
 BODY_LIMIT = 16_384
 TASK_LIMIT = 1000
 WINDOW_SECONDS = 60.0
@@ -155,7 +161,7 @@ def run_decompose(request: str, env: Mapping[str, str], preset_id: str | None = 
     started = time.monotonic()
     for model in models:
         left = TOTAL_BUDGET - (time.monotonic() - started)
-        if left < 2:
+        if left < 2.0:
             break
         try:
             raw = request_completion(api_key, model, request, app_url, min(CALL_TIMEOUT, left))
@@ -196,7 +202,7 @@ def request_completion(
             "reasoning": {"effort": "low", "exclude": True},
             "response_format": {"type": "json_object"},
         },
-        timeout=httpx.Timeout(timeout),
+        timeout=httpx.Timeout(connect=5.0, read=timeout, write=5.0, pool=5.0),
     )
     if response.status_code < 200 or response.status_code >= 300:
         raise UpstreamError()
@@ -292,9 +298,19 @@ def _process(
 def _models(env: Mapping[str, str]) -> list[str]:
     primary = (env.get("OPENROUTER_MODEL") or "").strip() or DEFAULT_MODEL
     secondary = (env.get("OPENROUTER_FALLBACK_MODEL") or "").strip() or FALLBACK_MODEL
-    if primary == secondary:
-        return [primary]
-    return [primary, secondary]
+    raw_extra = env.get("OPENROUTER_MODELS")
+    if raw_extra is None or not raw_extra.strip():
+        extras = list(EXTRA_MODELS)
+    else:
+        extras = [part.strip() for part in raw_extra.split(",") if part.strip()]
+    seen: set[str] = set()
+    ordered: list[str] = []
+    for model in (primary, secondary, *extras):
+        if not model or model == _BLOCKED_MODEL or model in seen:
+            continue
+        seen.add(model)
+        ordered.append(model)
+    return ordered
 
 
 def _user_message(request: str) -> str:

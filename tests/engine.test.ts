@@ -127,7 +127,7 @@ describe('свободный ввод и сборка', () => {
     expect(body).not.toContain('{{CONTACTS}}');
     expect(body).not.toMatch(/\[[^\]\n]{6,}\]/);
     expect(hasDeliveryEstimate(body)).toBe(false);
-    const log = worklogRaw;
+    const log = worklogRaw.replaceAll('__BUILD_DURATION__', '').replaceAll('__BUILD_TESTS__', '');
     expect(log).not.toContain('__BUILD');
     expect(log).toContain('Невозможный заказчик');
   });

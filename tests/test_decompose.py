@@ -7,6 +7,7 @@ from http.server import BaseHTTPRequestHandler
 
 from api._lib.decompose_core import (
     DEFAULT_MODEL,
+    EXTRA_MODELS,
     FALLBACK_MODEL,
     OPENROUTER_URL,
     PLAN_PHRASE,
@@ -193,6 +194,42 @@ def test_fenced_llm_and_fallback_model():
     assert payload["source"] == "llm"
     assert payload["model"] == FALLBACK_MODEL
     assert route.call_count == 2
+
+
+def test_chain_skips_429_and_invalid_json():
+    third = EXTRA_MODELS[0]
+    with respx.mock:
+        route = respx.post(OPENROUTER_URL).mock(
+            side_effect=[
+                _chat("rate", status=429),
+                _chat("not-json"),
+                _chat(json.dumps(_valid(), ensure_ascii=False)),
+            ]
+        )
+        status, payload = _post(KETTLE, env={"OPENROUTER_API_KEY": "test-key"})
+    assert status == 200
+    assert payload["source"] == "llm"
+    assert payload["model"] == third
+    assert route.call_count == 3
+    models = [json.loads(call.request.content)["model"] for call in route.calls]
+    assert models == [DEFAULT_MODEL, FALLBACK_MODEL, third]
+    assert "openrouter/free" not in models
+    assert all(b"test-key" not in call.request.content for call in route.calls)
+
+
+def test_all_models_fail_to_fallback():
+    with respx.mock:
+        route = respx.post(OPENROUTER_URL).mock(return_value=_chat("down", status=429))
+        status, payload = _post(KETTLE, env={"OPENROUTER_API_KEY": "test-key"})
+    assert status == 200
+    assert payload["source"] == "fallback"
+    assert payload["model"] is None
+    assert PLAN_PHRASE in payload["proof"]["text"]
+    assert route.call_count == 2 + len(EXTRA_MODELS)
+    models = [json.loads(call.request.content)["model"] for call in route.calls]
+    assert models[0] == DEFAULT_MODEL
+    assert models[1] == FALLBACK_MODEL
+    assert "openrouter/free" not in models
 
 
 def test_both_models_fail_to_script():

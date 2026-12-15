@@ -4,6 +4,10 @@ export interface GraphModel {
   nodes: ArchNode[];
   edges: ArchEdge[];
   pending: ArchEdge[];
+  /** Индекс записи журнала, на которой узел появился впервые. */
+  addedAt: Record<string, number>;
+  /** Индекс последней применённой записи. Узлы с тем же addedAt — «новые». */
+  lastEntry: number;
 }
 
 export interface GraphPatch {
@@ -16,22 +20,26 @@ function edgeKey(edge: ArchEdge): string {
 }
 
 export function emptyGraph(): GraphModel {
-  return { nodes: [], edges: [], pending: [] };
+  return { nodes: [], edges: [], pending: [], addedAt: {}, lastEntry: 0 };
 }
 
 export function applyGraph(
   graph: GraphModel,
   nodesAdd: readonly ArchNode[],
   edgesAdd: readonly ArchEdge[],
+  entry?: number,
 ): GraphPatch {
+  const at = entry ?? graph.lastEntry;
   const nodes = graph.nodes.map((node) => ({ ...node }));
   const ids = new Set(nodes.map((node) => node.id));
   const addedIds: string[] = [];
+  const addedAt = { ...graph.addedAt };
   for (const node of nodesAdd) {
     if (ids.has(node.id)) continue;
     nodes.push({ ...node });
     ids.add(node.id);
     addedIds.push(node.id);
+    addedAt[node.id] = at;
   }
 
   const edges = graph.edges.map((edge) => ({ ...edge }));
@@ -53,5 +61,10 @@ export function applyGraph(
     stillPending.push({ from: edge.from, to: edge.to });
   }
 
-  return { graph: { nodes, edges, pending: stillPending }, addedIds };
+  return { graph: { nodes, edges, pending: stillPending, addedAt, lastEntry: at }, addedIds };
+}
+
+/** Узлы, которые впервые появились на последней применённой записи. */
+export function nodesAddedOnLastEntry(graph: GraphModel): string[] {
+  return graph.nodes.filter((node) => graph.addedAt[node.id] === graph.lastEntry).map((node) => node.id);
 }

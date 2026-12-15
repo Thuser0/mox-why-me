@@ -68,7 +68,7 @@ export function openStarts(state: GameState): GameState {
 }
 
 function withPatch(state: GameState, nodes: readonly ArchNode[], edges: GameState['graph']['edges']): Pick<GameState, 'graph' | 'freshIds'> {
-  const patch = applyGraph(state.graph, nodes, edges);
+  const patch = applyGraph(state.graph, nodes, edges, state.log.length);
   return { graph: patch.graph, freshIds: patch.addedIds };
 }
 
@@ -92,8 +92,8 @@ export function chooseStart(state: GameState, startId: string): GameState {
   if (state.screen !== 'starts') return state;
   const start = scenario.starts.find((item) => item.id === startId);
   if (!start) return state;
-  const opened = applyGraph(emptyGraph(), scenario.base_graph.nodes, scenario.base_graph.edges);
-  const patched = applyGraph(opened.graph, start.nodes_add, start.edges_add);
+  const opened = applyGraph(emptyGraph(), scenario.base_graph.nodes, scenario.base_graph.edges, 0);
+  const patched = applyGraph(opened.graph, start.nodes_add, start.edges_add, 0);
   return {
     ...state,
     screen: 'play',

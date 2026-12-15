@@ -4,7 +4,7 @@ import { finaleCopy } from '../game/copy';
 import type { GameState } from '../game/engine';
 import { scenario } from '../game/scenario';
 import { button, el, focusHeading } from './dom';
-import { mountDiagram } from './diagram';
+import { mountFinaleDiagram } from './finale-diagram';
 import { downloadGraphPng } from './png';
 import { appendRichText } from './rich-text';
 
@@ -32,8 +32,8 @@ export function renderFinale(root: HTMLElement, state: GameState, onReplay: () =
     );
     arch.append(legend);
   }
-  const scroll = el('div', { className: 'graph-scroll' });
-  arch.append(scroll);
+  const scroll = el('div', { className: 'graph-scroll finale-diagram' });
+  arch.append(el('p', { className: 'diagram-hint', text: 'листайте схему вбок' }), scroll);
   const download = button(chrome.download, { className: 'btn', attrs: { 'aria-label': chrome.download } });
   download.addEventListener('click', () => {
     const svg = scroll.querySelector('svg');
@@ -89,7 +89,7 @@ export function renderFinale(root: HTMLElement, state: GameState, onReplay: () =
   outro.append(actions, row);
   root.append(outro);
   focusHeading(root);
-  return mountDiagram(scroll, state);
+  return mountFinaleDiagram(scroll, state);
 }
 
 function section(title: string, lines: readonly string[]): HTMLElement {
