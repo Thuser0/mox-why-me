@@ -22,6 +22,7 @@ import { renderPlay } from './ui/play';
 import { renderContacts } from './ui/contacts';
 import { renderStack } from './ui/stack';
 import { renderWorkflow } from './ui/workflow';
+import { brandMark } from './ui/decor';
 import { el, focusHeading } from './ui/dom';
 
 type Page = 'game' | 'workflow' | 'stack' | 'contacts';
@@ -66,6 +67,7 @@ function render(): void {
   const header = el('header', { className: 'top' });
   const brand = el('p', { className: 'brand' });
   brand.append(
+    brandMark(),
     el('a', { className: 'brand-mark', text: 'Маляренко', attrs: { href: '#/' } }),
     el('span', { className: 'brand-sub', text: 'невозможный заказчик' }),
   );

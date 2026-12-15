@@ -3,19 +3,25 @@ import { chrome } from '../game/chrome';
 import { finaleCopy } from '../game/copy';
 import type { GameState } from '../game/engine';
 import { scenario } from '../game/scenario';
+import { decorSlot, handAccent } from './decor';
 import { button, el, focusHeading } from './dom';
-import { mountFinaleDiagram } from './finale-diagram';
+import { mountFinaleDiagram, renderDesktopDiagram } from './finale-diagram';
 import { downloadGraphPng } from './png';
 import { appendRichText } from './rich-text';
 
 export function renderFinale(root: HTMLElement, state: GameState, onReplay: () => void): () => void {
   const copy = finaleCopy(state);
   root.replaceChildren();
-  root.append(
+  const hero = el('section', { className: 'band band-blue torn-bottom' });
+  hero.append(decorSlot('crt', 'right'), decorSlot('robot', 'left'));
+  const heroCopy = el('div', { className: 'band-copy' });
+  heroCopy.append(
     el('p', { className: 'kicker', text: 'итог' }),
     el('h1', { text: copy.title }),
     el('p', { className: 'lead', text: copy.subtitle }),
   );
+  hero.append(heroCopy);
+  const body = el('div', { className: 'band band-paper torn-top' });
 
   const tz = el('section', { className: 'index-card tz-card' });
   tz.append(el('h2', { text: copy.tzTitle }));
@@ -33,16 +39,16 @@ export function renderFinale(root: HTMLElement, state: GameState, onReplay: () =
     arch.append(legend);
   }
   const scroll = el('div', { className: 'graph-scroll finale-diagram' });
-  arch.append(el('p', { className: 'diagram-hint', text: 'листайте схему вбок' }), scroll);
-  const download = button(chrome.download, { className: 'btn', attrs: { 'aria-label': chrome.download } });
+  arch.append(scroll);
+  const download = button(chrome.download, { className: 'btn btn-go', attrs: { 'aria-label': chrome.download } });
   download.addEventListener('click', () => {
-    const svg = scroll.querySelector('svg');
-    if (svg instanceof SVGSVGElement) downloadGraphPng(svg);
+    const svg = renderDesktopDiagram(state);
+    if (svg) downloadGraphPng(svg);
   });
   arch.append(download);
   tz.append(arch);
   tz.append(section(copy.sectionTitles.risks ?? 'Главные риски и как они закрыты', copy.risks));
-  root.append(tz);
+  body.append(tz);
 
   const reasons = el('section', { className: 'reason-list', attrs: { 'aria-label': 'Причины работать со мной' } });
   reasons.append(el('h2', { text: 'Причины работать со мной' }));
@@ -57,7 +63,7 @@ export function renderFinale(root: HTMLElement, state: GameState, onReplay: () =
     card.append(evidence);
     reasons.append(card);
   }
-  root.append(reasons);
+  body.append(reasons);
 
   const outro = el('section', { className: 'outro', attrs: { id: 'hire' } });
   outro.append(el('h2', { text: copy.outroHeadline }));
@@ -84,10 +90,11 @@ export function renderFinale(root: HTMLElement, state: GameState, onReplay: () =
   }
   const again = button(chrome.replay, { className: 'btn', attrs: { 'aria-label': chrome.replay } });
   again.addEventListener('click', onReplay);
-  const actions = el('div', { className: 'actions' });
-  actions.append(hire, again);
+  const actions = el('div', { className: 'cta-row' });
+  actions.append(hire, handAccent(), again);
   outro.append(actions, row);
-  root.append(outro);
+  body.append(outro);
+  root.append(hero, body);
   focusHeading(root);
   return mountFinaleDiagram(scroll, state);
 }

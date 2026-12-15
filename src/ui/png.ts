@@ -16,7 +16,7 @@ export function downloadGraphPng(svg: SVGSVGElement): void {
       URL.revokeObjectURL(url);
       return;
     }
-    ctx.fillStyle = '#f6f3ec';
+    ctx.fillStyle = '#f2efe6';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
     canvas.toBlob((png) => {

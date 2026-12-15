@@ -29,7 +29,7 @@ describe('сценарий', () => {
     expect(scenario.escalations.filter((card) => card.phase === 'late')).toHaveLength(5);
     expect(scenario.base_graph.nodes.map((node) => node.id)).toEqual(['api', 'db']);
     expect(scenario.final.reasons).toHaveLength(4);
-    expect(scenario.intro.start_button).toBe('Начать пытку');
+    expect(scenario.intro.start_button).toBe('Начать попытку');
   });
 
   it('кладёт текст старта в ответ без пересказа', () => {

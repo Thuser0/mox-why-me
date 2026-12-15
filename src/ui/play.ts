@@ -36,7 +36,9 @@ export function renderPlay(root: HTMLElement, view: PlayView): () => void {
   const scroll = el('div', { className: 'graph-scroll' });
   panel.append(scroll);
   board.append(side, panel);
-  root.append(board);
+  const sheet = el('div', { className: 'band band-paper torn-top torn-bottom play-sheet' });
+  sheet.append(board);
+  root.append(sheet);
   return mountDiagram(scroll, view.state);
 }
 
