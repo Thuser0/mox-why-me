@@ -7,6 +7,7 @@ export const ARCH_SHADOW = 4;
 export const BADGE_W = 78;
 export const BADGE_H = 22;
 export const BADGE_ROT = -12;
+export const BADGE_LIFT = 20;
 export const ARCH_FONT_DESKTOP = 18;
 export const ARCH_FONT_PORTRAIT = 16;
 
@@ -19,8 +20,8 @@ export const GROUP_CAPTION: Record<NodeGroup, string> = {
   channel: 'канал',
 };
 
-const NODE_GAP = 16;
-const ROW_GAP = 30;
+const NODE_GAP = 46;
+const ROW_GAP = 46;
 const PORTRAIT_CHAR_W = 8.1;
 const PAD_X = 10;
 const HEADER_BAND = 46;
@@ -227,7 +228,8 @@ export function badgeCenter(node: { x: number; y: number; w: number; h: number; 
   if (!node.isNew) return null;
   return {
     x: node.x + node.w - BADGE_W / 2 + 4,
-    y: node.y - 2,
+    // Штамп целиком над верхней гранью блока, чтобы не закрывать подпись категории.
+    y: node.y - BADGE_LIFT,
   };
 }
 
@@ -300,7 +302,7 @@ const GRID_COL_W = 200;
 const GRID_TRUNK_GAP = 44;
 const GRID_MID_GAP = 104;
 const GRID_HUB_W = 360;
-const GRID_CORE_GAP = 32;
+const GRID_CORE_GAP = 46;
 const GRID_CHAR_W = 8.6;
 export const ARCH_FONT_GRID = 16;
 

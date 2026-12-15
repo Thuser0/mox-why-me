@@ -108,6 +108,10 @@ function describeLayout(layout: ArchLayout): string {
 function drawBadge(parent: SVGElement, node: ArchPlacedNode): void {
   const center = badgeCenter(node);
   if (!center) return;
+  drawBadgeAt(parent, center);
+}
+
+function drawBadgeAt(parent: SVGElement, center: { x: number; y: number }): void {
   const group = svgEl('g', { transform: `translate(${center.x} ${center.y}) rotate(${BADGE_ROT})` });
   group.append(
     svgEl('rect', {
@@ -170,21 +174,8 @@ function drawLegend(root: SVGElement, layout: ArchLayout): void {
   const stampIndex = LEGEND.length;
   const row = Math.floor(stampIndex / perRow);
   const col = stampIndex % perRow;
-  const badgeNode: ArchPlacedNode = {
-    id: 'legend-new',
-    label: '',
-    group: 'core',
-    x: left + col * slot + BADGE_W / 2 + 6,
-    y: layout.legendY + row * 36 + 4,
-    w: BADGE_W + 12,
-    h: BADGE_H + 8,
-    lines: [],
-    caption: '',
-    isNew: true,
-    sector: 'hub',
-    ring: 0,
-  };
-  drawBadge(root, badgeNode);
+  // Штамп легенды — по центру своей ячейки, вровень с образцами цвета.
+  drawBadgeAt(root, { x: left + col * slot + BADGE_W / 2 + 2, y: layout.legendY + row * 36 + 14 });
 }
 
 export function diagramPaths(layout: ArchLayout): ArchRoute[] {

@@ -26,7 +26,24 @@ export function renderContacts(root: HTMLElement): void {
     row.append(link);
   }
   const sheet = el('div', { className: 'band band-paper torn-top page-body' });
-  sheet.append(row);
+  sheet.append(row, portfolioQr());
   root.append(sheet);
   focusHeading(root);
+}
+
+export function portfolioQr(): HTMLAnchorElement {
+  const link = el('a', {
+    className: 'portfolio-qr',
+    attrs: { href: '/portfolio.pdf', target: '_blank', rel: 'noopener noreferrer' },
+  });
+  const img = el('img', {
+    attrs: {
+      src: '/portfolio-qr.png',
+      alt: 'QR-код портфолио',
+      width: '132',
+      height: '132',
+    },
+  });
+  link.append(img, el('span', { text: 'Портфолио, PDF' }));
+  return link;
 }

@@ -53,7 +53,7 @@ export const workflowSections: readonly WorkflowSection[] = [
   {
     id: 'manual',
     title: 'Что переписано вручную',
-    body: 'По AI_WORKLOG.md раздел и лог прошлой сборки написаны ассистентом-архитектором по реальным логам запусков, не агентом-кодером. Контакты я прислал сам: Telegram @thetheserthuserwar, почта mishamal2013@gmail.com, GitHub Thuser0. Тексты карточек этой игры взяты из data/scenario.json.',
+    body: 'По AI_WORKLOG.md раздел и лог прошлой сборки написаны ассистентом-архитектором по реальным логам запусков, не агентом-кодером. Контакты я прислал сам: Telegram @thetheserthuserwar, почта mishamal2013@gmail.com, портфолио в PDF. Тексты карточек этой игры взяты из data/scenario.json.',
   },
   {
     id: 'time',

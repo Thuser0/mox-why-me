@@ -1,4 +1,5 @@
 import { contacts } from '../content/contacts';
+import { portfolioQr } from './contacts';
 import { chrome } from '../game/chrome';
 import { finaleCopy } from '../game/copy';
 import type { GameState } from '../game/engine';
@@ -92,7 +93,7 @@ export function renderFinale(root: HTMLElement, state: GameState, onReplay: () =
   again.addEventListener('click', onReplay);
   const actions = el('div', { className: 'cta-row' });
   actions.append(hire, handAccent(), again);
-  outro.append(actions, row);
+  outro.append(actions, row, portfolioQr());
   body.append(outro);
   root.append(hero, body);
   focusHeading(root);
