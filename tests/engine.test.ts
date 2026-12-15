@@ -91,7 +91,8 @@ describe('раздача и метр', () => {
     expect(hasContactPlaceholder(copy.outro)).toBe(false);
     expect(copy.outro).toContain('@thetheserthuserwar');
     expect(copy.outro).toContain('mishamal2013@gmail.com');
-    expect(copy.outro).toContain('Thuser0');
+    expect(copy.outro).toContain('/portfolio.pdf');
+    expect(copy.outro).not.toContain('GitHub');
     expect(hasDeliveryEstimate(`${copy.title}\n${copy.subtitle}\n${copy.outro}\n${copy.hireLabel}`)).toBe(false);
   });
 });
